@@ -96,19 +96,23 @@ Don't add `role=` yourself: FirebirdREST sets the role per request.
 | `server-port` | `FBREST_SERVER_PORT` | `3000` | API port |
 | `server-unix-socket` | `FBREST_SERVER_UNIX_SOCKET` | none | serve on this Unix socket instead of `server-host` and `server-port` ([behind a proxy](deployment.md#behind-a-reverse-proxy)) |
 | `server-unix-socket-mode` | `FBREST_SERVER_UNIX_SOCKET_MODE` | `660` | permissions of the socket file, in octal |
+| `server-reuseport` | `FBREST_SERVER_REUSEPORT` | `false` | set `SO_REUSEPORT` on the API and admin ports, so a new process can start on them before the old one stops (Linux and BSD; [zero-downtime restarts](deployment.md#zero-downtime-restarts)) |
 | `server-trace-header` | `FBREST_SERVER_TRACE_HEADER` | none | a request header such as `X-Request-Id`, copied into the response and the request log, and visible to PSQL as `request.header.<name>` ([logs](observability.md#logs)) |
 | `server-request-timeout` | `FBREST_SERVER_REQUEST_TIMEOUT` | `60` | seconds a request may take to arrive and to be handled; `0` disables ([details](security.md#request-limits)) |
 | `server-max-body-size` | `FBREST_SERVER_MAX_BODY_SIZE` | `16` | largest request body, in MB (`413` above it) |
 | `server-cors-allowed-origins` | `FBREST_SERVER_CORS_ALLOWED_ORIGINS` | `*` | comma-separated origins allowed by CORS; `*` allows any origin without credentials; empty disables CORS headers |
 | `openapi-server-proxy-uri` | `FBREST_OPENAPI_SERVER_PROXY_URI` | request host | public URL shown in the OpenAPI document |
 | `openapi-mode` | `FBREST_OPENAPI_MODE` | `follow-privileges` | what `GET /` describes: only what the caller's role is granted (`follow-privileges`), everything (`ignore-privileges`), or nothing (`disabled`, `404`) |
+| `client-error-verbosity` | `FBREST_CLIENT_ERROR_VERBOSITY` | `verbose` | `minimal` leaves `details` and `hint` out of error responses (they are still logged); `code` and `message` stay |
 | `server-timing-enabled` | `FBREST_SERVER_TIMING_ENABLED` | `false` | add a `Server-Timing` header to responses ([details](observability.md#server-timing)) |
 | `admin-server-port` | `FBREST_ADMIN_SERVER_PORT` | `0` (off) | admin server: `GET /live`, `GET /ready`, `POST /reload`, `GET /metrics` |
 | `admin-server-host` | `FBREST_ADMIN_SERVER_HOST` | `127.0.0.1` (`0.0.0.0` in the Docker image) | listen address of the admin server |
+| `admin-server-unix-socket` | `FBREST_ADMIN_SERVER_UNIX_SOCKET` | none | serve the admin server on this Unix socket instead of `admin-server-host` and `admin-server-port` |
+| `admin-server-unix-socket-mode` | `FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE` | `660` | permissions of the admin socket file, in octal |
 | `admin-server-token` | `FBREST_ADMIN_SERVER_TOKEN` | none | bearer token required by `/reload`, `/metrics` and `/debug/pprof/`; at least 16 characters, or `@/path/to/file` |
 | `admin-pprof` | `FBREST_ADMIN_PPROF` | `false` | serve Go profiling at `/debug/pprof/` on the admin port |
-| `log-level` | `FBREST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; `info` logs every request |
-| `log-query` | `FBREST_LOG_QUERY` | `disabled` | `all` logs the SQL text of every statement, without its parameter values ([logs](observability.md#logs)) |
+| `log-level` | `FBREST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; `info` logs every request. Changed on `SIGHUP` without a restart |
+| `log-query` | `FBREST_LOG_QUERY` | `false` | `true` logs the SQL text of every statement, without its parameter values ([logs](observability.md#logs)); `all` and `disabled`, the older values, still work |
 
 The admin server listens on `127.0.0.1` by default, so only the same machine reaches it. To reach
 it from elsewhere (a Prometheus server, a load balancer's health check, Kubernetes probes), set
@@ -125,6 +129,7 @@ Boolean settings left empty in the config file (`admin-pprof =`) keep their defa
 firebirdrest [config-file]
 firebirdrest -version
 firebirdrest -check [config-file]
+firebirdrest -ready [config-file]
 firebirdrest -dump-config [config-file]
 firebirdrest -dump-schema [config-file]
 ```
@@ -133,6 +138,12 @@ firebirdrest -dump-schema [config-file]
 the CORS wildcard, no way to authenticate) and exits with status 0, or with status 2 and the
 error when a setting is unknown or invalid. Nothing is connected. Use it before a rollout; see
 [Upgrading](../upgrading.md). The same warnings are logged at startup.
+
+`-ready` asks the running server's admin server whether it is ready, as a health check for
+containers without `curl`. It exits with status 0 when `/ready` answers `200`, 1 when it does not
+or nothing answers within 5 seconds, and 2 when no admin server is configured. It uses
+`admin-server-unix-socket` when set, or else `admin-server-host` and `admin-server-port`
+(`0.0.0.0` is reached as `127.0.0.1`).
 
 `-dump-config` prints every setting in use, defaults included, as a config file sorted by key.
 The output combines the file and the environment, so it shows what a running server would see.
@@ -148,4 +159,5 @@ Use it to see what FirebirdREST found in a database, or to compare two databases
 
 FirebirdREST retries the database connection with back-off until it succeeds, so it can start
 before Firebird. It stops gracefully on `SIGINT`/`SIGTERM` and reloads the schema cache on
-`SIGUSR1` (not on Windows).
+`SIGUSR1` (not on Windows). `SIGHUP` reloads the schema cache, the TLS certificate and
+`log-level` from the config file and the environment; other settings need a restart.

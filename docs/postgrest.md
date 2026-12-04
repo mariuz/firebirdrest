@@ -27,13 +27,19 @@ list below.
 - `server-timing-enabled` and the `Server-Timing` header (`jwt`, `parse`, `transaction`, `response`).
 - `application/vnd.pgrst.object+json`, `vnd.pgrst.array+json`, `nulls=stripped`, CSV, OpenAPI at
   `/`, `{code, message, details, hint}` errors.
-- `jwt-role-claim-key` paths with array indexes and quoted keys (`realm_access.roles[0]`).
+- `jwt-role-claim-key` paths with array indexes and quoted keys (`realm_access.roles[0]`), and
+  JSONPath with filters (`$.roles[?search(@, "^app_")]`).
 - `Prefer: handling=strict`, `max-affected` and `timezone`; query plans with `Accept: application/vnd.pgrst.plan`
   (behind `db-plan-enabled`).
 - Status and headers set from SQL (`response.status`, `response.headers`), as context variables.
 - `db-tx-end`, `db-root-spec`, `db-pool-acquisition-timeout`, `db-pool-max-lifetime`,
   `db-pool-max-idletime`, `server-trace-header`, `server-unix-socket` (and its mode),
-  `--dump-config`, `--dump-schema`, and `log-query` (as `all`: every statement, without values).
+  `--dump-config`, `--dump-schema`, and `log-query` (every statement, without values).
+- From PostgREST 13–16: the `-ready` health check command, `client-error-verbosity`,
+  `admin-server-unix-socket` (and its mode), `server-reuseport`, JSONPath `jwt-role-claim-key`
+  with filters, `Prefer: timezone` with numeric offsets, `log-level` changed on `SIGHUP`,
+  `Server-Timing` on errors, `Proxy-Status` on errors, `Vary` and `Content-Length` headers, and
+  pool wait metrics.
 
 ## Different
 

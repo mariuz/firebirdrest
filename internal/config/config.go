@@ -54,6 +54,15 @@ type Config struct {
 	TraceHeader    string
 	UnixSocket     string // serve on this Unix socket instead of server-host and server-port
 	UnixSocketMode uint32 // permissions of the socket file
+	// AdminUnixSocket serves the admin endpoints on a Unix socket instead of
+	// admin-server-host and admin-server-port.
+	AdminUnixSocket     string
+	AdminUnixSocketMode uint32
+	// ReusePort lets several instances listen on the same port (SO_REUSEPORT).
+	ReusePort bool
+	// ClientErrorVerbosity: "verbose" sends errors with details and hint,
+	// "minimal" leaves them out.
+	ClientErrorVerbosity string
 	// DBEvents lists the Firebird events clients may listen for at
 	// GET /events/<name>; empty disables the endpoint. DBEventsRoles limits
 	// listening to these roles (empty: any authenticated role).
@@ -123,64 +132,68 @@ func RedactURI(uri string) string {
 
 // keys maps config-file keys to environment variable names.
 var keys = map[string]string{
-	"db-uri":                      "FBREST_DB_URI",
-	"db-anon-role":                "FBREST_DB_ANON_ROLE",
-	"db-pool":                     "FBREST_DB_POOL",
-	"db-max-rows":                 "FBREST_DB_MAX_ROWS",
-	"db-pre-request":              "FBREST_DB_PRE_REQUEST",
-	"db-safe-updates":             "FBREST_DB_SAFE_UPDATES",
-	"db-aggregates-enabled":       "FBREST_DB_AGGREGATES_ENABLED",
-	"db-plan-enabled":             "FBREST_DB_PLAN_ENABLED",
-	"db-schemas":                  "FBREST_DB_SCHEMAS",
-	"db-request-context":          "FBREST_DB_REQUEST_CONTEXT",
-	"db-prepared-statements":      "FBREST_DB_PREPARED_STATEMENTS",
-	"db-prepared-statements-idle": "FBREST_DB_PREPARED_STATEMENTS_IDLE",
-	"db-reload-event":             "FBREST_DB_RELOAD_EVENT",
-	"db-events":                   "FBREST_DB_EVENTS",
-	"db-events-roles":             "FBREST_DB_EVENTS_ROLES",
-	"server-rate-limit":           "FBREST_SERVER_RATE_LIMIT",
-	"server-rate-limit-anon":      "FBREST_SERVER_RATE_LIMIT_ANON",
-	"server-rate-burst":           "FBREST_SERVER_RATE_BURST",
-	"server-max-concurrent":       "FBREST_SERVER_MAX_CONCURRENT",
-	"server-client-ip-header":     "FBREST_SERVER_CLIENT_IP_HEADER",
-	"server-tls-cert":             "FBREST_SERVER_TLS_CERT",
-	"server-tls-key":              "FBREST_SERVER_TLS_KEY",
-	"otel-traces-endpoint":        "FBREST_OTEL_TRACES_ENDPOINT",
-	"otel-traces-sample-ratio":    "FBREST_OTEL_TRACES_SAMPLE_RATIO",
-	"otel-service-name":           "FBREST_OTEL_SERVICE_NAME",
-	"db-read-tx-reuse":            "FBREST_DB_READ_TX_REUSE",
-	"jwt-secret":                  "FBREST_JWT_SECRET",
-	"jwt-secret-is-base64":        "FBREST_JWT_SECRET_IS_BASE64",
-	"jwt-jwks-url":                "FBREST_JWT_JWKS_URL",
-	"jwt-jwks-refresh":            "FBREST_JWT_JWKS_REFRESH",
-	"jwt-cache-max-entries":       "FBREST_JWT_CACHE_MAX_ENTRIES",
-	"jwt-aud":                     "FBREST_JWT_AUD",
-	"jwt-iss":                     "FBREST_JWT_ISS",
-	"jwt-leeway":                  "FBREST_JWT_LEEWAY",
-	"db-password-file":            "FBREST_DB_PASSWORD_FILE",
-	"jwt-role-claim-key":          "FBREST_JWT_ROLE_CLAIM_KEY",
-	"server-host":                 "FBREST_SERVER_HOST",
-	"server-port":                 "FBREST_SERVER_PORT",
-	"server-request-timeout":      "FBREST_SERVER_REQUEST_TIMEOUT",
-	"server-max-body-size":        "FBREST_SERVER_MAX_BODY_SIZE",
-	"admin-server-host":           "FBREST_ADMIN_SERVER_HOST",
-	"admin-server-token":          "FBREST_ADMIN_SERVER_TOKEN",
-	"server-timing-enabled":       "FBREST_SERVER_TIMING_ENABLED",
-	"admin-server-port":           "FBREST_ADMIN_SERVER_PORT",
-	"admin-pprof":                 "FBREST_ADMIN_PPROF",
-	"server-cors-allowed-origins": "FBREST_SERVER_CORS_ALLOWED_ORIGINS",
-	"openapi-server-proxy-uri":    "FBREST_OPENAPI_SERVER_PROXY_URI",
-	"openapi-mode":                "FBREST_OPENAPI_MODE",
-	"log-level":                   "FBREST_LOG_LEVEL",
-	"log-query":                   "FBREST_LOG_QUERY",
-	"db-pool-acquisition-timeout": "FBREST_DB_POOL_ACQUISITION_TIMEOUT",
-	"db-pool-max-lifetime":        "FBREST_DB_POOL_MAX_LIFETIME",
-	"db-pool-max-idletime":        "FBREST_DB_POOL_MAX_IDLETIME",
-	"db-tx-end":                   "FBREST_DB_TX_END",
-	"db-root-spec":                "FBREST_DB_ROOT_SPEC",
-	"server-trace-header":         "FBREST_SERVER_TRACE_HEADER",
-	"server-unix-socket":          "FBREST_SERVER_UNIX_SOCKET",
-	"server-unix-socket-mode":     "FBREST_SERVER_UNIX_SOCKET_MODE",
+	"db-uri":                        "FBREST_DB_URI",
+	"db-anon-role":                  "FBREST_DB_ANON_ROLE",
+	"db-pool":                       "FBREST_DB_POOL",
+	"db-max-rows":                   "FBREST_DB_MAX_ROWS",
+	"db-pre-request":                "FBREST_DB_PRE_REQUEST",
+	"db-safe-updates":               "FBREST_DB_SAFE_UPDATES",
+	"db-aggregates-enabled":         "FBREST_DB_AGGREGATES_ENABLED",
+	"db-plan-enabled":               "FBREST_DB_PLAN_ENABLED",
+	"db-schemas":                    "FBREST_DB_SCHEMAS",
+	"db-request-context":            "FBREST_DB_REQUEST_CONTEXT",
+	"db-prepared-statements":        "FBREST_DB_PREPARED_STATEMENTS",
+	"db-prepared-statements-idle":   "FBREST_DB_PREPARED_STATEMENTS_IDLE",
+	"db-reload-event":               "FBREST_DB_RELOAD_EVENT",
+	"db-events":                     "FBREST_DB_EVENTS",
+	"db-events-roles":               "FBREST_DB_EVENTS_ROLES",
+	"server-rate-limit":             "FBREST_SERVER_RATE_LIMIT",
+	"server-rate-limit-anon":        "FBREST_SERVER_RATE_LIMIT_ANON",
+	"server-rate-burst":             "FBREST_SERVER_RATE_BURST",
+	"server-max-concurrent":         "FBREST_SERVER_MAX_CONCURRENT",
+	"server-client-ip-header":       "FBREST_SERVER_CLIENT_IP_HEADER",
+	"server-tls-cert":               "FBREST_SERVER_TLS_CERT",
+	"server-tls-key":                "FBREST_SERVER_TLS_KEY",
+	"otel-traces-endpoint":          "FBREST_OTEL_TRACES_ENDPOINT",
+	"otel-traces-sample-ratio":      "FBREST_OTEL_TRACES_SAMPLE_RATIO",
+	"otel-service-name":             "FBREST_OTEL_SERVICE_NAME",
+	"db-read-tx-reuse":              "FBREST_DB_READ_TX_REUSE",
+	"jwt-secret":                    "FBREST_JWT_SECRET",
+	"jwt-secret-is-base64":          "FBREST_JWT_SECRET_IS_BASE64",
+	"jwt-jwks-url":                  "FBREST_JWT_JWKS_URL",
+	"jwt-jwks-refresh":              "FBREST_JWT_JWKS_REFRESH",
+	"jwt-cache-max-entries":         "FBREST_JWT_CACHE_MAX_ENTRIES",
+	"jwt-aud":                       "FBREST_JWT_AUD",
+	"jwt-iss":                       "FBREST_JWT_ISS",
+	"jwt-leeway":                    "FBREST_JWT_LEEWAY",
+	"db-password-file":              "FBREST_DB_PASSWORD_FILE",
+	"jwt-role-claim-key":            "FBREST_JWT_ROLE_CLAIM_KEY",
+	"server-host":                   "FBREST_SERVER_HOST",
+	"server-port":                   "FBREST_SERVER_PORT",
+	"server-request-timeout":        "FBREST_SERVER_REQUEST_TIMEOUT",
+	"server-max-body-size":          "FBREST_SERVER_MAX_BODY_SIZE",
+	"admin-server-host":             "FBREST_ADMIN_SERVER_HOST",
+	"admin-server-token":            "FBREST_ADMIN_SERVER_TOKEN",
+	"server-timing-enabled":         "FBREST_SERVER_TIMING_ENABLED",
+	"admin-server-port":             "FBREST_ADMIN_SERVER_PORT",
+	"admin-pprof":                   "FBREST_ADMIN_PPROF",
+	"server-cors-allowed-origins":   "FBREST_SERVER_CORS_ALLOWED_ORIGINS",
+	"openapi-server-proxy-uri":      "FBREST_OPENAPI_SERVER_PROXY_URI",
+	"openapi-mode":                  "FBREST_OPENAPI_MODE",
+	"log-level":                     "FBREST_LOG_LEVEL",
+	"log-query":                     "FBREST_LOG_QUERY",
+	"db-pool-acquisition-timeout":   "FBREST_DB_POOL_ACQUISITION_TIMEOUT",
+	"db-pool-max-lifetime":          "FBREST_DB_POOL_MAX_LIFETIME",
+	"db-pool-max-idletime":          "FBREST_DB_POOL_MAX_IDLETIME",
+	"db-tx-end":                     "FBREST_DB_TX_END",
+	"db-root-spec":                  "FBREST_DB_ROOT_SPEC",
+	"server-trace-header":           "FBREST_SERVER_TRACE_HEADER",
+	"server-unix-socket":            "FBREST_SERVER_UNIX_SOCKET",
+	"server-unix-socket-mode":       "FBREST_SERVER_UNIX_SOCKET_MODE",
+	"admin-server-unix-socket":      "FBREST_ADMIN_SERVER_UNIX_SOCKET",
+	"admin-server-unix-socket-mode": "FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE",
+	"server-reuseport":              "FBREST_SERVER_REUSEPORT",
+	"client-error-verbosity":        "FBREST_CLIENT_ERROR_VERBOSITY",
 }
 
 // secretKeys are shown as *** by -dump-config.
@@ -362,6 +375,9 @@ func Load(path string) (*Config, error) {
 	if c.AdminToken != "" && len(c.AdminToken) < 16 {
 		return nil, fmt.Errorf("admin-server-token must be at least 16 characters")
 	}
+	if c.AdminPort > 0 && c.AdminPort == c.ServerPort {
+		return nil, fmt.Errorf("admin-server-port and server-port must differ, both are %d", c.ServerPort)
+	}
 	if c.AdminPort > 0 && c.AdminToken == "" && !loopbackHost(c.AdminHost) {
 		c.Warnings = append(c.Warnings, fmt.Sprintf("the admin server listens on %s without admin-server-token: anyone who can reach port %d can reload the schema cache and read the metrics", c.AdminHost, c.AdminPort))
 	}
@@ -478,24 +494,38 @@ func Load(path string) (*Config, error) {
 		c.Warnings = append(c.Warnings, "db-tx-end = "+c.DBTxEnd+": every transaction is rolled back, nothing is ever saved")
 	}
 	c.DBRootSpec = strings.TrimSpace(get("FBREST_DB_ROOT_SPEC", ""))
-	switch q := strings.ToLower(strings.TrimSpace(get("FBREST_LOG_QUERY", "disabled"))); q {
-	case "", "disabled":
-	case "all", "main-query":
+	// PostgREST 14+ takes a boolean; "all" and "disabled" are ours
+	switch q := strings.ToLower(strings.TrimSpace(get("FBREST_LOG_QUERY", "false"))); q {
+	case "", "disabled", "false", "off", "no", "0":
+	case "all", "main-query", "true", "on", "yes", "1":
 		c.LogQuery = true
 	default:
-		return nil, fmt.Errorf("log-query must be disabled or all, got %q", q)
+		return nil, fmt.Errorf("log-query must be true or false, got %q", q)
 	}
+	note("FBREST_LOG_QUERY", strconv.FormatBool(c.LogQuery))
 	c.TraceHeader = strings.TrimSpace(get("FBREST_SERVER_TRACE_HEADER", ""))
 	if c.TraceHeader != "" && !validHeaderName(c.TraceHeader) {
 		return nil, fmt.Errorf("server-trace-header must be a header name such as X-Request-Id, got %q", c.TraceHeader)
 	}
 	c.UnixSocket = strings.TrimSpace(get("FBREST_SERVER_UNIX_SOCKET", ""))
-	modeStr := strings.TrimSpace(get("FBREST_SERVER_UNIX_SOCKET_MODE", "660"))
-	mode, err := strconv.ParseUint(modeStr, 8, 32)
-	if err != nil || mode > 0o777 || mode&0o600 != 0o600 {
-		return nil, fmt.Errorf("server-unix-socket-mode must be octal permissions from 600 to 777 that let the owner read and write, got %q", modeStr)
+	if c.UnixSocketMode, err = socketMode(get("FBREST_SERVER_UNIX_SOCKET_MODE", "660"), "server-unix-socket-mode"); err != nil {
+		return nil, err
 	}
-	c.UnixSocketMode = uint32(mode)
+	c.AdminUnixSocket = strings.TrimSpace(get("FBREST_ADMIN_SERVER_UNIX_SOCKET", ""))
+	if c.AdminUnixSocketMode, err = socketMode(get("FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE", "660"), "admin-server-unix-socket-mode"); err != nil {
+		return nil, err
+	}
+	if c.AdminUnixSocket != "" && c.AdminUnixSocket == c.UnixSocket {
+		return nil, fmt.Errorf("server-unix-socket and admin-server-unix-socket must differ")
+	}
+	c.ReusePort = getBool("FBREST_SERVER_REUSEPORT", false)
+	c.ClientErrorVerbosity = strings.ToLower(strings.TrimSpace(get("FBREST_CLIENT_ERROR_VERBOSITY", "verbose")))
+	switch c.ClientErrorVerbosity {
+	case "verbose", "minimal":
+	default:
+		return nil, fmt.Errorf("client-error-verbosity must be verbose or minimal, got %q", c.ClientErrorVerbosity)
+	}
+	note("FBREST_CLIENT_ERROR_VERBOSITY", c.ClientErrorVerbosity)
 	if c.UnixSocket != "" && c.TLSCert != "" {
 		c.Warnings = append(c.Warnings, "server-unix-socket is set with TLS: clients must speak HTTPS over the socket")
 	}
@@ -563,6 +593,16 @@ func (c *Config) Dump() string {
 		fmt.Fprintf(&sb, "%s = %s\n", k, strconv.Quote(v))
 	}
 	return sb.String()
+}
+
+// socketMode parses octal permissions for a Unix socket file.
+func socketMode(s, key string) (uint32, error) {
+	s = strings.TrimSpace(s)
+	mode, err := strconv.ParseUint(s, 8, 32)
+	if err != nil || mode > 0o777 || mode&0o600 != 0o600 {
+		return 0, fmt.Errorf("%s must be octal permissions from 600 to 777 that let the owner read and write, got %q", key, s)
+	}
+	return uint32(mode), nil
 }
 
 // validHeaderName reports whether s is an HTTP header field name (a token).

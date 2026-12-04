@@ -147,7 +147,7 @@ Server-Timing: jwt;dur=0.1, parse;dur=0.2, transaction;dur=3.4, response;dur=0.3
 | `transaction` | in the database: from `BEGIN` to `COMMIT`, less `parse` and `response` |
 | `response` | rendering the result as JSON, CSV or text |
 
-Error responses have no `Server-Timing` header. The header shows how your API is built, so
+Error responses carry the header too, with the phases reached before the error. The header shows how your API is built, so
 leave it off on public APIs unless you want clients to see it.
 
 ## Traces
@@ -221,7 +221,7 @@ FirebirdREST's:
 time=... level=INFO msg=request method=GET path=/books status=200 took=1.84ms x-request-id=4f1c2a
 ```
 
-`log-query = all` also logs the text of every SQL statement, with the request's role. Parameter
+`log-query = true` also logs the text of every SQL statement, with the request's role. Parameter
 values are not logged, so data from requests stays out of the log:
 
 ```text

@@ -78,12 +78,16 @@ func parsePrefer(values []string) prefer {
 			}
 			k, val, _ := strings.Cut(item, "=")
 			if k == "timezone" {
-				loc, err := time.LoadLocation(val)
-				if err != nil || val == "" || val == "Local" {
+				zone, loc := val, (*time.Location)(nil)
+				if l, err := time.LoadLocation(val); err == nil && val != "" && val != "Local" {
+					loc = l
+				} else if z, l, ok := parseOffset(val); ok {
+					zone, loc = z, l // 05:00, -4, +05:30
+				} else {
 					p.invalid = append(p.invalid, item)
 					continue
 				}
-				p.timezone, p.loc = val, loc
+				p.timezone, p.loc = zone, loc
 				p.applied = append(p.applied, item)
 				continue
 			}
@@ -341,10 +345,21 @@ func writeBody(rc *reqCtx, status int, mt string, body []byte) {
 	if mt != "" {
 		h.Set("Content-Type", mt+"; charset=utf-8")
 	}
+	if bodyAllowed(status) && body != nil {
+		// also on HEAD: the length a GET would have (some callers stream
+		// the body after this; the held response counts it then)
+		h.Set("Content-Length", strconv.Itoa(len(body)))
+	}
 	rc.w.WriteHeader(status)
 	if rc.r.Method != http.MethodHead && body != nil {
 		rc.w.Write(body)
 	}
+}
+
+// bodyAllowed reports whether a response with this status may have a body
+// (and so a Content-Length).
+func bodyAllowed(status int) bool {
+	return status >= 200 && status != http.StatusNoContent && status != http.StatusNotModified
 }
 
 func toCSV(rows []*query.Obj) ([]byte, error) {
@@ -524,7 +539,13 @@ func writeError(w http.ResponseWriter, e *query.Error) {
 		w.Header().Set("WWW-Authenticate", `Bearer`)
 	}
 	body, _ := jsonMarshal(apiError{Code: e.Code, Message: e.Message, Details: strPtr(e.Details), Hint: strPtr(e.Hint)})
-	w.Header().Set("Content-Type", mimeJSON+"; charset=utf-8")
+	h := w.Header()
+	h.Set("Content-Type", mimeJSON+"; charset=utf-8")
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	if e.Code != "" {
+		// RFC 9209: which component failed, and its error code
+		h.Set("Proxy-Status", "FirebirdREST; error="+e.Code)
+	}
 	w.WriteHeader(status)
 	w.Write(body)
 }
@@ -608,4 +629,43 @@ func csvRows(data []byte) ([]map[string]any, error) {
 		return nil, &query.Error{Status: 400, Code: "FBRST102", Message: "invalid csv body: no rows after the header"}
 	}
 	return rows, nil
+}
+
+// parseOffset reads a numeric time zone offset as PostgREST 16 accepts it:
+// "05:00", "-4", "+05:30", "0530". It returns Firebird's form ("+05:00")
+// and a fixed zone.
+func parseOffset(s string) (string, *time.Location, bool) {
+	sign := 1
+	switch {
+	case strings.HasPrefix(s, "+"):
+		s = s[1:]
+	case strings.HasPrefix(s, "-"):
+		sign, s = -1, s[1:]
+	}
+	hs, ms, colon := strings.Cut(s, ":")
+	if !colon && len(s) == 4 {
+		hs, ms = s[:2], s[2:]
+	}
+	if hs == "" || len(hs) > 2 || len(ms) > 2 || (colon && len(ms) != 2) {
+		return "", nil, false
+	}
+	h, err := strconv.Atoi(hs)
+	if err != nil || h < 0 || h > 14 {
+		return "", nil, false
+	}
+	m := 0
+	if ms != "" {
+		if m, err = strconv.Atoi(ms); err != nil || m < 0 || m > 59 {
+			return "", nil, false
+		}
+	}
+	if h == 14 && m > 0 {
+		return "", nil, false
+	}
+	signCh := "+"
+	if sign < 0 {
+		signCh = "-"
+	}
+	name := fmt.Sprintf("%s%02d:%02d", signCh, h, m)
+	return name, time.FixedZone(name, sign*(h*3600+m*60)), true
 }

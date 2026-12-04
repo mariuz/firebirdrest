@@ -109,6 +109,19 @@ jwt-role-claim-key = "realm_access.roles[0]"        # the first of a list (Keycl
 jwt-role-claim-key = '."https://example.com/role"'  # a claim whose name has dots, in double quotes
 ```
 
+A path starting with `$` is read as JSONPath (RFC 9535), as in PostgREST 13 and later, with a
+filter that picks the first matching element of a list:
+
+```ini
+jwt-role-claim-key = '$.realm_access.roles[?search(@, "^app_")]'  # the first role starting with app_
+jwt-role-claim-key = '$.roles[?@ == "admin"]'                     # admin, when the list has it
+jwt-role-claim-key = "$['https://example.com/role']"              # a key with dots
+```
+
+Filters compare with `==` and `!=`, `search(@, "regex")` (anywhere in the value) and
+`match(@, "regex")` (the whole value), and PostgREST's older `^==` (starts with), `==^` (ends with)
+and `*==` (contains); the older syntax also takes them without `$` (`roles[?(@ ^== "app_")]`).
+
 A claim named exactly as the setting, dots included, is read as that claim, so
 `jwt-role-claim-key = "https://example.com/role"` works too.
 

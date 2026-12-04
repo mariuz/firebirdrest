@@ -151,7 +151,12 @@ Errors are JSON objects in PostgREST's shape:
 ```
 
 `code` is Firebird's SQLSTATE for database errors, or an `FBRST` code for API errors.
-`message` is the first line of Firebird's message and `details` the rest.
+`message` is the first line of Firebird's message and `details` the rest. With
+`client-error-verbosity = minimal`, `details` and `hint` are left out of the response (they are
+still logged), so table structure and key values stay private.
+
+Error responses also carry `Proxy-Status: FirebirdREST; error=<code>` (RFC 9209), so a proxy or
+a log of response headers shows the error without reading the body.
 
 | Status | When |
 |---|---|

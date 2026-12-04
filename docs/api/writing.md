@@ -192,7 +192,7 @@ numeric columns are accepted. JSON objects and arrays are stored as their text.
 ### Time zones
 
 `Prefer: timezone=<IANA name>` runs the request in that time zone (Firebird 4+), for reads and
-writes:
+writes. A numeric offset works too: `timezone=+05:30`, `timezone=-04:00` or `timezone=-4`.
 
 ```sh
 curl 'localhost:3000/meetings?select=title,starts_at' -H 'Prefer: timezone=Asia/Tokyo'

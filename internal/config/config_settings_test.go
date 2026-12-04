@@ -91,3 +91,49 @@ func TestDumpConfig(t *testing.T) {
 		t.Errorf("the dump doesn't load: %v", err)
 	}
 }
+
+func TestPostgREST16Settings(t *testing.T) {
+	t.Setenv("FBREST_DB_URI", "u:p@localhost/db.fdb")
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ClientErrorVerbosity != "verbose" || c.ReusePort || c.AdminUnixSocket != "" || c.AdminUnixSocketMode != 0o660 {
+		t.Errorf("defaults: %+v", c)
+	}
+	for _, v := range []string{"true", "all", "on"} {
+		t.Setenv("FBREST_LOG_QUERY", v)
+		if c, err := Load(""); err != nil || !c.LogQuery {
+			t.Errorf("log-query = %s: %v %v", v, c.LogQuery, err)
+		}
+	}
+	for _, v := range []string{"false", "disabled", ""} {
+		t.Setenv("FBREST_LOG_QUERY", v)
+		if c, err := Load(""); err != nil || c.LogQuery {
+			t.Errorf("log-query = %q: %v %v", v, c.LogQuery, err)
+		}
+	}
+	t.Setenv("FBREST_CLIENT_ERROR_VERBOSITY", "MINIMAL")
+	t.Setenv("FBREST_SERVER_REUSEPORT", "true")
+	t.Setenv("FBREST_ADMIN_SERVER_UNIX_SOCKET", "/run/fbr/admin.sock")
+	t.Setenv("FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE", "600")
+	if c, err = Load(""); err != nil {
+		t.Fatal(err)
+	}
+	if c.ClientErrorVerbosity != "minimal" || !c.ReusePort || c.AdminUnixSocket != "/run/fbr/admin.sock" || c.AdminUnixSocketMode != 0o600 {
+		t.Errorf("set: %+v", c)
+	}
+	for env, v := range map[string]string{
+		"FBREST_CLIENT_ERROR_VERBOSITY":        "terse",
+		"FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE": "1777",
+		"FBREST_SERVER_UNIX_SOCKET":            "/run/fbr/admin.sock",
+		"FBREST_ADMIN_SERVER_PORT":             "3000",
+	} {
+		t.Run(env, func(t *testing.T) {
+			t.Setenv(env, v)
+			if _, err := Load(""); err == nil {
+				t.Errorf("%s=%s accepted", env, v)
+			}
+		})
+	}
+}

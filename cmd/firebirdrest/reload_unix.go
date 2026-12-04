@@ -12,14 +12,18 @@ import (
 	"github.com/mariuz/firebirdrest/internal/server"
 )
 
-// reloadOnSignal reloads the schema cache on SIGUSR1, and on SIGHUP the TLS
-// certificate (when one is configured) as well as the schema cache, so
-// `systemctl reload` after a certificate renewal picks up both.
-func reloadOnSignal(srv *server.Server, certs *certStore, log *slog.Logger) {
+// reloadOnSignal reloads the schema cache on SIGUSR1. SIGHUP also re-reads
+// the settings that apply without a restart (log-level) and the TLS
+// certificate (when one is configured), so `systemctl reload` after a
+// certificate renewal or a log-level change picks them up.
+func reloadOnSignal(srv *server.Server, certs *certStore, log *slog.Logger, reloadConfig func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGUSR1, syscall.SIGHUP)
 	go func() {
 		for sig := range ch {
+			if sig == syscall.SIGHUP {
+				reloadConfig()
+			}
 			if sig == syscall.SIGHUP && certs != nil {
 				if err := certs.reload(); err != nil {
 					log.Error("TLS certificate reload failed, keeping the current one", "err", err)

@@ -5,6 +5,26 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+### Added
+- `firebirdrest -ready` checks the running server through its admin server and exits with 0 when
+  it is ready: a health check for the Docker image, which has no shell or `curl`.
+- `client-error-verbosity = minimal` leaves `details` and `hint` out of error responses.
+- `admin-server-unix-socket` and `admin-server-unix-socket-mode` serve the admin server on a Unix
+  socket.
+- `server-reuseport` sets `SO_REUSEPORT` (Linux and BSD), so a new process can take over the ports
+  without refusing connections.
+- `jwt-role-claim-key` takes JSONPath (`$.realm_access.roles[?search(@, "^app_")]`), as in
+  PostgREST 13 and later; the older syntax gains the `[?(@ == "x")]` filters.
+- `Prefer: timezone` accepts numeric offsets (`+05:30`, `-04:00`, `-4`).
+- `SIGHUP` also applies a changed `log-level`.
+- Responses carry `Vary` (`Accept, Prefer, Range, Accept-Profile, Authorization`) and
+  `Content-Length`; error responses carry `Proxy-Status` and, with `server-timing-enabled`,
+  `Server-Timing`.
+
+### Changed
+- `log-query` takes `true` or `false`, as in PostgREST 14; `all` and `disabled` still work.
+- `admin-server-port` may no longer equal `server-port`.
+
 ## [0.12.0] - 2026-11-26
 
 ### Added

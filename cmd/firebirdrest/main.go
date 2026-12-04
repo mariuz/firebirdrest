@@ -28,6 +28,7 @@ func main() {
 	checkOnly := flag.Bool("check", false, "load the configuration, report problems and exit without connecting")
 	dumpConfig := flag.Bool("dump-config", false, "print the settings in use as a config file (secrets hidden) and exit")
 	dumpSchema := flag.Bool("dump-schema", false, "connect, print the schema cache as JSON and exit")
+	ready := flag.Bool("ready", false, "ask the running server's admin endpoint whether it is ready; exit 0 if so, 1 if not")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: firebirdrest [config-file]\n\nSettings can also be given as FBREST_* environment variables.\n")
 		flag.PrintDefaults()
@@ -47,6 +48,9 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "config error:", err)
 		os.Exit(2)
+	}
+	if *ready {
+		os.Exit(checkReady(cfg))
 	}
 	if *dumpConfig {
 		fmt.Print(cfg.Dump())
@@ -79,15 +83,8 @@ func main() {
 		return
 	}
 
-	level := slog.LevelInfo
-	switch cfg.LogLevel {
-	case "debug":
-		level = slog.LevelDebug
-	case "warn":
-		level = slog.LevelWarn
-	case "error", "crit":
-		level = slog.LevelError
-	}
+	level := new(slog.LevelVar) // SIGHUP may change it
+	level.Set(logLevel(cfg.LogLevel))
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	log.Info("starting firebirdrest", "version", server.Version)
 	for _, w := range cfg.Warnings {
@@ -125,21 +122,45 @@ func main() {
 
 	// SIGUSR1 reloads the schema cache, SIGHUP the TLS certificate and the
 	// schema cache (not available on Windows).
-	reloadOnSignal(srv, certs, log)
+	reloadOnSignal(srv, certs, log, func() {
+		// settings that apply without a restart
+		c, err := config.Load(flag.Arg(0))
+		if err != nil {
+			log.Error("configuration reload failed, keeping the current settings", "err", err)
+			return
+		}
+		if l := logLevel(c.LogLevel); l != level.Level() {
+			level.Set(l)
+			log.Warn("log level changed", "log-level", c.LogLevel)
+		}
+	})
 
 	// POST_EVENT '<db-reload-event>' from the database also reloads it.
 	if cfg.DBReloadEvent != "" {
 		go listenReload(ctx, cfg, srv, log)
 	}
 
-	if cfg.AdminPort > 0 {
+	if cfg.AdminPort > 0 || cfg.AdminUnixSocket != "" {
 		admin := adminHandler(srv, cfg.AdminToken, cfg.AdminPprof)
-		go func() {
+		var aln net.Listener
+		if cfg.AdminUnixSocket != "" {
+			if aln, err = listenUnix(cfg.AdminUnixSocket, os.FileMode(cfg.AdminUnixSocketMode)); err != nil {
+				log.Error("admin-server-unix-socket", "err", err)
+				os.Exit(1)
+			}
+			log.Info("admin server listening", "socket", cfg.AdminUnixSocket, "mode", fmt.Sprintf("%o", cfg.AdminUnixSocketMode), "token", cfg.AdminToken != "")
+		} else {
 			addr := net.JoinHostPort(cfg.AdminHost, strconv.Itoa(cfg.AdminPort))
+			if aln, err = listenTCP(addr, cfg.ReusePort); err != nil {
+				log.Error("admin server", "err", err)
+				os.Exit(1)
+			}
 			log.Info("admin server listening", "addr", addr, "token", cfg.AdminToken != "")
-			as := &http.Server{Addr: addr, Handler: admin, ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			as := &http.Server{Handler: admin, ReadHeaderTimeout: 10 * time.Second,
 				ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
-			if err := as.ListenAndServe(); err != nil {
+			if err := as.Serve(aln); err != nil {
 				log.Error("admin server stopped", "err", err)
 			}
 		}()
@@ -181,11 +202,11 @@ func main() {
 		}
 		log.Info("listening", "socket", cfg.UnixSocket, "mode", fmt.Sprintf("%o", cfg.UnixSocketMode), "tls", certs != nil)
 	} else {
-		if ln, err = net.Listen("tcp", addr); err != nil {
+		if ln, err = listenTCP(addr, cfg.ReusePort); err != nil {
 			log.Error("server stopped", "err", err)
 			os.Exit(1)
 		}
-		log.Info("listening", "addr", addr, "tls", certs != nil)
+		log.Info("listening", "addr", addr, "tls", certs != nil, "reuseport", cfg.ReusePort)
 	}
 	serve := func() error { return hs.Serve(ln) }
 	if certs != nil {
@@ -246,4 +267,64 @@ func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
 		return nil, err
 	}
 	return ln, nil
+}
+
+func logLevel(s string) slog.Level {
+	switch s {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error", "crit":
+		return slog.LevelError
+	}
+	return slog.LevelInfo
+}
+
+// listenTCP listens on addr, with SO_REUSEPORT when reuse is set so that
+// several instances can share the port (a new one starts before the old one
+// stops, and the kernel spreads connections over them).
+func listenTCP(addr string, reuse bool) (net.Listener, error) {
+	if !reuse {
+		return net.Listen("tcp", addr)
+	}
+	lc := net.ListenConfig{Control: reusePort}
+	return lc.Listen(context.Background(), "tcp", addr)
+}
+
+// checkReady asks the admin server's /ready endpoint, for -ready: a health
+// check from the command line, for containers without curl. It returns the
+// exit status: 0 ready, 1 not ready or unreachable, 2 no admin server.
+func checkReady(cfg *config.Config) int {
+	client := &http.Client{Timeout: 5 * time.Second}
+	url := ""
+	switch {
+	case cfg.AdminUnixSocket != "":
+		sock := cfg.AdminUnixSocket
+		client.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		}}
+		url = "http://admin/ready"
+	case cfg.AdminPort > 0:
+		host := cfg.AdminHost
+		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+			host = "127.0.0.1" // listening on every address: ask the local one
+		}
+		url = "http://" + net.JoinHostPort(host, strconv.Itoa(cfg.AdminPort)) + "/ready"
+	default:
+		fmt.Fprintln(os.Stderr, "-ready needs the admin server: set admin-server-port or admin-server-unix-socket")
+		return 2
+	}
+	resp, err := client.Get(url)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "not ready:", err)
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "not ready:", resp.Status)
+		return 1
+	}
+	fmt.Println("ready")
+	return 0
 }

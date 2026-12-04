@@ -77,6 +77,7 @@ type txWriter struct {
 	h      http.Header
 	status int
 	body   [][]byte
+	head   bool // a HEAD request: no body, and its length isn't known here
 }
 
 func newTxWriter() *txWriter { return &txWriter{h: http.Header{}} }
@@ -110,6 +111,13 @@ func (b *txWriter) flush(w http.ResponseWriter, extra func(http.Header)) {
 	}
 	if b.status == 0 {
 		b.status = http.StatusOK
+	}
+	if !b.head && bodyAllowed(b.status) { // what was written, whatever a handler set
+		n := 0
+		for _, p := range b.body {
+			n += len(p)
+		}
+		h.Set("Content-Length", strconv.Itoa(n))
 	}
 	w.WriteHeader(b.status)
 	for _, p := range b.body {

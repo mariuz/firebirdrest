@@ -177,6 +177,34 @@ livenessProbe:  { httpGet: { path: /live,  port: 3001 } }
 readinessProbe: { httpGet: { path: /ready, port: 3001 } }
 ```
 
+The Docker image has no shell or `curl`, so a Docker or Compose health check runs
+`firebirdrest -ready`, which asks the admin server and exits with status 0 when it is ready:
+
+```yaml
+# compose.yaml
+services:
+  api:
+    image: ghcr.io/mariuz/firebirdrest
+    environment:
+      FBREST_ADMIN_SERVER_PORT: "3001"
+    healthcheck:
+      test: ["CMD", "firebirdrest", "-ready"]
+      interval: 10s
+```
+
+To keep the admin server off the network altogether, give it a Unix socket
+(`admin-server-unix-socket = "/run/firebirdrest/admin.sock"`); `-ready` and a proxy on the same
+machine use the socket.
+
+## Zero-downtime restarts
+
+With `server-reuseport = true` (Linux and BSD), the API and admin ports are opened with
+`SO_REUSEPORT`, so a new FirebirdREST process can listen on them while the old one is still
+running. The kernel spreads new connections over both. Start the new process, wait until
+`firebirdrest -ready` succeeds, then stop the old one with `SIGTERM`: it finishes the requests
+in progress and exits, and no connection is refused in between. Every process sharing the port
+must have the setting.
+
 ## Sizing
 
 - `db-pool` is per role. With several roles in use, the database sees up to

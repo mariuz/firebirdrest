@@ -261,6 +261,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// type or running anything a value may contain
 	rw.Header().Set("X-Content-Type-Options", "nosniff")
 	rw.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	// what a cached response depends on besides the URL
+	rw.Header().Set("Vary", "Accept, Prefer, Range, Accept-Profile, Authorization")
 	var traceVal string
 	if s.cfg.TraceHeader != "" {
 		if traceVal = r.Header.Get(s.cfg.TraceHeader); traceVal != "" {
@@ -318,6 +320,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// the client gets a generic message; the cause goes to the log
 			s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		}
+		if s.cfg.ClientErrorVerbosity == "minimal" && (e.Details != "" || e.Hint != "") {
+			c := *e
+			c.Details, c.Hint = "", ""
+			e = &c
+		}
 		writeError(rw, e)
 	}
 }
@@ -345,7 +352,11 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Credentials", "true")
-		h.Add("Vary", "Origin")
+		if v := h.Get("Vary"); v != "" {
+			h.Set("Vary", v+", Origin")
+		} else {
+			h.Set("Vary", "Origin")
+		}
 	}
 	expose := "Content-Encoding, Content-Location, Content-Range, Content-Type, Date, Location, Server, Transfer-Encoding, Range-Unit, Preference-Applied, Content-Profile, Retry-After"
 	if s.cfg.TraceHeader != "" {
@@ -359,7 +370,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handle(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 	cat := s.catalog.Load()
 	sc, err := pickSchema(cat, r)
 	if err != nil {
@@ -408,6 +419,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) error {
 		r = r.WithContext(query.WithStripNulls(r.Context()))
 	}
 	rc := &reqCtx{w: w, r: r, sc: sc, prefer: parsePrefer(r.Header.Values("Prefer")), traceHeader: s.cfg.TraceHeader}
+	if s.cfg.ServerTiming {
+		defer func() {
+			if err != nil { // a success adds it when the response is sent
+				w.Header().Set("Server-Timing", rc.timing.header())
+			}
+		}()
+	}
 	if err := rc.prefer.check(); err != nil {
 		return err
 	}
@@ -609,6 +627,7 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	var held *txWriter
 	if rc.plan == nil {
 		held = newTxWriter()
+		held.head = rc.r.Method == http.MethodHead
 		rc.w = held
 		defer func() { rc.w = out }()
 	}

@@ -80,6 +80,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		db.Close()
 		return nil, err
 	}
+	if who := privilegedLogin(ctx, db, s.catalog.Load().Version); who != "" {
+		log.Warn("connected as " + who + ", which bypasses every GRANT: every request can read and change everything; connect as a user without privileges of its own (see Security and roles)")
+	}
 	if cfg.OTelEndpoint != "" {
 		s.tracer = newTracer(cfg.OTelEndpoint, parseOTLPHeaders(cfg.OTelHeaders), cfg.OTelServiceName, cfg.OTelSampleRatio, log)
 	}
@@ -931,4 +934,28 @@ func (s *Server) preRequestResponds(sc *schema.Schema) bool {
 		}
 	}
 	return false
+}
+
+// privilegedLogin names what makes the connecting user bypass grants
+// (SYSDBA, the database owner, or the RDB$ADMIN role), or returns "".
+// A failed check returns "": it is advice, not a requirement.
+func privilegedLogin(ctx context.Context, db *sql.DB, version string) string {
+	q := `SELECT TRIM(CURRENT_USER), (SELECT FIRST 1 TRIM(RDB$OWNER_NAME) FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = 'RDB$DATABASE'), 0 FROM RDB$DATABASE`
+	if schema.MajorVersion(version) >= 4 {
+		q = `SELECT TRIM(CURRENT_USER), (SELECT FIRST 1 TRIM(RDB$OWNER_NAME) FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = 'RDB$DATABASE'), IIF(RDB$ROLE_IN_USE('RDB$ADMIN'), 1, 0) FROM RDB$DATABASE`
+	}
+	var user, owner string
+	var admin int
+	if err := db.QueryRowContext(ctx, q).Scan(&user, &owner, &admin); err != nil {
+		return ""
+	}
+	switch {
+	case strings.EqualFold(user, "SYSDBA"):
+		return "SYSDBA"
+	case strings.EqualFold(user, owner):
+		return user + ", the owner of the database"
+	case admin == 1:
+		return user + " with the RDB$ADMIN role"
+	}
+	return ""
 }

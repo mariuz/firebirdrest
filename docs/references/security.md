@@ -30,7 +30,7 @@ GRANT web_user TO USER authenticator;
     In Firebird, `SYSDBA`, the database owner and users with the `RDB$ADMIN` role bypass every
     grant: every request would be able to read and change everything. Create a separate user.
     Note that the official Docker image makes `FIREBIRD_USER` the owner of the database it
-    creates.
+    creates. FirebirdREST logs a warning at startup when it connects as any of these.
 
 Firebird silently ignores a role that hasn't been granted to the connecting user and carries on
 with no role. FirebirdREST checks `CURRENT_ROLE` when it opens a role's connection pool and

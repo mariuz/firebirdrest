@@ -17,6 +17,10 @@ All notable changes to FirebirdREST are listed here. The project follows
   PostgREST 13 and later; the older syntax gains the `[?(@ == "x")]` filters.
 - `Prefer: timezone` accepts numeric offsets (`+05:30`, `-04:00`, `-4`).
 - `SIGHUP` also applies a changed `log-level`.
+- A warning at startup when FirebirdREST connects as `SYSDBA`, the database owner or a user with
+  the `RDB$ADMIN` role, which bypass every grant.
+- A [production checklist](https://mariuz.github.io/firebirdrest/references/production/) in the
+  documentation.
 - Responses carry `Vary` (`Accept, Prefer, Range, Accept-Profile, Authorization`) and
   `Content-Length`; error responses carry `Proxy-Status` and, with `server-timing-enabled`,
   `Server-Timing`.

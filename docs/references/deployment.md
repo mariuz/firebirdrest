@@ -3,6 +3,8 @@
 FirebirdREST is one static binary with no dependencies. Run it close to the database: every
 request makes a few round trips, so latency between the two adds up.
 
+Before going live, go through the [production checklist](production.md).
+
 ## Docker
 
 ```sh

@@ -17,6 +17,10 @@ All notable changes to FirebirdREST are listed here. The project follows
   PostgREST 13 and later; the older syntax gains the `[?(@ == "x")]` filters.
 - `Prefer: timezone` accepts numeric offsets (`+05:30`, `-04:00`, `-4`).
 - `SIGHUP` also applies a changed `log-level`.
+- Statement timeouts on Firebird 4+: `db-statement-timeout` and, per role,
+  `db-role-statement-timeout` (`web_anon=2, reports=120`) make Firebird cancel statements that
+  run too long; the request answers `504` with SQLSTATE `HY008`. The example database gains
+  `spin(n)` to try it.
 - A warning at startup when FirebirdREST connects as `SYSDBA`, the database owner or a user with
   the `RDB$ADMIN` role, which bypass every grant.
 - A [production checklist](https://mariuz.github.io/firebirdrest/references/production/) in the

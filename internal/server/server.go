@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -64,7 +65,7 @@ func (s *Server) newRolePool(db *sql.DB) *rolePool {
 
 // New opens the database and loads the schema cache.
 func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, error) {
-	db, err := openPool(cfg, "")
+	db, err := openPool(cfg, "", 0)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +80,11 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err := s.Reload(ctx); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if cfg.DBStatementTimeout > 0 || len(cfg.DBRoleStatementTimeouts) > 0 {
+		if v := s.catalog.Load().Version; schema.MajorVersion(v) < 4 {
+			log.Warn("db-statement-timeout needs Firebird 4 or later; this server is " + v + ": statements run without a limit")
+		}
 	}
 	if who := privilegedLogin(ctx, db, s.catalog.Load().Version); who != "" {
 		log.Warn("connected as " + who + ", which bypasses every GRANT: every request can read and change everything; connect as a user without privileges of its own (see Security and roles)")
@@ -162,7 +168,7 @@ func withParam(dsn, key, value string) string {
 	return dsn + sep + key + "=" + url.QueryEscape(value)
 }
 
-func openPool(cfg *config.Config, role string) (*sql.DB, error) {
+func openPool(cfg *config.Config, role string, stmtTimeout time.Duration) (*sql.DB, error) {
 	dsn := cfg.DBURI
 	if role != "" {
 		dsn = withParam(dsn, "role", role)
@@ -171,11 +177,52 @@ func openPool(cfg *config.Config, role string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if stmtTimeout > 0 {
+		base, err := db.Driver().(driver.DriverContext).OpenConnector(dsn)
+		db.Close()
+		if err != nil {
+			return nil, err
+		}
+		db = sql.OpenDB(initConnector{base, fmt.Sprintf("SET STATEMENT TIMEOUT %d MILLISECOND", stmtTimeout.Milliseconds())})
+	}
 	db.SetMaxOpenConns(cfg.DBPool)
 	db.SetMaxIdleConns(cfg.DBPool)
 	db.SetConnMaxIdleTime(time.Duration(cfg.DBPoolMaxIdle) * time.Second)
 	db.SetConnMaxLifetime(time.Duration(cfg.DBPoolMaxLifetime) * time.Second)
 	return db, nil
+}
+
+// initConnector runs a statement on each new connection, such as SET
+// STATEMENT TIMEOUT, which lasts for the connection's life.
+type initConnector struct {
+	driver.Connector
+	init string
+}
+
+func (c initConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ex, ok := conn.(driver.ExecerContext)
+	if !ok {
+		conn.Close()
+		return nil, fmt.Errorf("the driver cannot run %q", c.init)
+	}
+	if _, err := ex.ExecContext(ctx, c.init, nil); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// statementTimeout is the role's statement timeout, 0 on Firebird 3, which
+// has none.
+func (s *Server) statementTimeout(role string) time.Duration {
+	if cat := s.catalog.Load(); cat == nil || schema.MajorVersion(cat.Version) < 4 {
+		return 0
+	}
+	return s.cfg.StatementTimeout(role)
 }
 
 var roleName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]{0,62}$`)
@@ -205,7 +252,7 @@ func (s *Server) pool(ctx context.Context, role string) (*rolePool, error) {
 	}
 	s.mu.Unlock()
 	// opened without the lock: the round trips must not stall other roles
-	p, err := openPool(s.cfg, role)
+	p, err := openPool(s.cfg, role, s.statementTimeout(role))
 	if err != nil {
 		return nil, err
 	}
@@ -910,7 +957,7 @@ func pickSchema(cat *schema.Catalog, r *http.Request) (*schema.Schema, error) {
 // DumpSchema connects with cfg, loads the schema cache and returns it as
 // JSON (-dump-schema).
 func DumpSchema(ctx context.Context, cfg *config.Config) ([]byte, error) {
-	db, err := openPool(cfg, "")
+	db, err := openPool(cfg, "", 0)
 	if err != nil {
 		return nil, err
 	}

@@ -8,9 +8,11 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config holds all runtime settings.
@@ -41,6 +43,12 @@ type Config struct {
 	DBPoolAcquireTimeout int
 	DBPoolMaxLifetime    int // seconds a connection is kept before it is replaced (0 = forever)
 	DBPoolMaxIdle        int // seconds an unused connection stays open (0 = forever)
+	// DBStatementTimeout cancels a statement running longer than this
+	// (Firebird 4+, SET STATEMENT TIMEOUT; 0 = no limit).
+	DBStatementTimeout time.Duration
+	// DBRoleStatementTimeouts overrides DBStatementTimeout per role (keys
+	// in upper case, as Firebird folds role names).
+	DBRoleStatementTimeouts map[string]time.Duration
 	// DBTxEnd is how transactions end: commit, commit-allow-override,
 	// rollback or rollback-allow-override (Prefer: tx= may change it).
 	DBTxEnd string
@@ -194,6 +202,8 @@ var keys = map[string]string{
 	"admin-server-unix-socket-mode": "FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE",
 	"server-reuseport":              "FBREST_SERVER_REUSEPORT",
 	"client-error-verbosity":        "FBREST_CLIENT_ERROR_VERBOSITY",
+	"db-statement-timeout":          "FBREST_DB_STATEMENT_TIMEOUT",
+	"db-role-statement-timeout":     "FBREST_DB_ROLE_STATEMENT_TIMEOUT",
 }
 
 // secretKeys are shown as *** by -dump-config.
@@ -483,6 +493,15 @@ func Load(path string) (*Config, error) {
 	if c.DBPoolAcquireTimeout < 0 || c.DBPoolMaxLifetime < 0 || c.DBPoolMaxIdle < 0 {
 		return nil, fmt.Errorf("db-pool-acquisition-timeout, db-pool-max-lifetime and db-pool-max-idletime must not be negative")
 	}
+	st := strings.TrimSpace(get("FBREST_DB_STATEMENT_TIMEOUT", "0"))
+	if c.DBStatementTimeout, err = parseSeconds(st); err != nil {
+		return nil, fmt.Errorf("db-statement-timeout: %w", err)
+	}
+	note("FBREST_DB_STATEMENT_TIMEOUT", formatSeconds(c.DBStatementTimeout))
+	rst := get("FBREST_DB_ROLE_STATEMENT_TIMEOUT", "")
+	if c.DBRoleStatementTimeouts, err = parseRoleTimeouts(rst); err != nil {
+		return nil, fmt.Errorf("db-role-statement-timeout: %w", err)
+	}
 	c.DBTxEnd = strings.ToLower(strings.TrimSpace(get("FBREST_DB_TX_END", "commit-allow-override")))
 	switch c.DBTxEnd {
 	case "commit", "commit-allow-override", "rollback", "rollback-allow-override":
@@ -657,3 +676,53 @@ func withPasswordFile(dsn, file string) (string, error) {
 	}
 	return url.UserPassword(user, pass).String() + dsn[at:], nil
 }
+
+// StatementTimeout returns the statement timeout for a role: its own from
+// db-role-statement-timeout, or db-statement-timeout.
+func (c *Config) StatementTimeout(role string) time.Duration {
+	if d, ok := c.DBRoleStatementTimeouts[strings.ToUpper(role)]; ok {
+		return d
+	}
+	return c.DBStatementTimeout
+}
+
+// parseSeconds reads a number of seconds, fractions allowed, to the
+// millisecond Firebird counts in.
+func parseSeconds(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 || math.IsInf(f, 0) || math.IsNaN(f) || f > 86400*24 {
+		return 0, fmt.Errorf("expected a number of seconds, got %q", s)
+	}
+	return time.Duration(math.Round(f*1000)) * time.Millisecond, nil
+}
+
+func formatSeconds(d time.Duration) string {
+	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64)
+}
+
+// parseRoleTimeouts reads "web_anon=2, reports=120".
+func parseRoleTimeouts(s string) (map[string]time.Duration, error) {
+	out := map[string]time.Duration{}
+	for _, item := range strings.Split(s, ",") {
+		if strings.TrimSpace(item) == "" {
+			continue
+		}
+		role, secs, ok := strings.Cut(item, "=")
+		role = strings.TrimSpace(role)
+		if !ok || !roleIdent.MatchString(role) {
+			return nil, fmt.Errorf("expected role=seconds, got %q", strings.TrimSpace(item))
+		}
+		d, err := parseSeconds(secs)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", role, err)
+		}
+		out[strings.ToUpper(role)] = d
+	}
+	return out, nil
+}
+
+var roleIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]{0,62}$`)

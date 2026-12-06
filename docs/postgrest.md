@@ -49,6 +49,7 @@ list below.
 | Relationships across schemas | foreign keys into other exposed schemas | the same on Firebird 6: foreign keys between exposed schemas embed both ways |
 | Identifier case | as stored | unquoted (upper case) names shown in lower case |
 | `response.headers` | a GUC of any length | a context variable holds 255 characters; longer values continue in `response.headers.2` … `.16` |
+| Statement timeout | `ALTER ROLE … SET statement_timeout` | `db-statement-timeout` and `db-role-statement-timeout` in the configuration (Firebird 4+); cancelled statements answer `504` |
 | `db-tx-end` default | `commit` (`Prefer: tx` ignored) | `commit-allow-override`, so `Prefer: tx=rollback` keeps working as before |
 | Claims in SQL | `current_setting('request.jwt.claims')::json` | `RDB$GET_CONTEXT('USER_TRANSACTION', 'request.jwt.claim.<name>')`, one variable per claim (Firebird has no JSON functions) |
 | Computed fields / relationships | functions taking a table row | routines whose parameters are `TYPE OF COLUMN <table>.<col>` |

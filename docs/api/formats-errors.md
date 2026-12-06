@@ -170,6 +170,7 @@ a log of response headers shows the error without reading the body.
 | `409` | unique or foreign key violation, update conflict, deadlock |
 | `416` | invalid `Range`, or (with `Prefer: count=exact`) an offset beyond the last row |
 | `503` | the database can't be reached |
+| `504` | a statement ran longer than its [statement timeout](../references/security.md#statement-timeouts) (`HY008`), or no connection became free in time (`FBRST003`) |
 
 ### API error codes
 

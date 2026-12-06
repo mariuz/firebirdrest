@@ -473,6 +473,10 @@ func toAPIError(err error) *query.Error {
 		case strings.HasPrefix(fe.SQLState, "HY") || strings.HasPrefix(fe.SQLState, "XX"):
 			e.Status = 500
 		}
+		if statementTimedOut(fe) {
+			e.Status = 504
+			e.Hint = "the statement ran longer than the role's statement timeout (db-statement-timeout)"
+		}
 		if slices.Contains(fe.GDSCodes, 335544517) { // isc_except: user-defined EXCEPTION
 			// Firebird reports "exception <id>\n<NAME>\n<message>\n<where>...";
 			// lead with the exception's own message.
@@ -668,4 +672,15 @@ func parseOffset(s string) (string, *time.Location, bool) {
 	}
 	name := fmt.Sprintf("%s%02d:%02d", signCh, h, m)
 	return name, time.FixedZone(name, sign*(h*3600+m*60)), true
+}
+
+// statementTimedOut reports Firebird 4+'s timeout errors: config, attachment
+// (SET STATEMENT TIMEOUT) and statement level.
+func statementTimedOut(fe *firebirdsql.FbError) bool {
+	for _, c := range fe.GDSCodes {
+		if c >= 335545127 && c <= 335545129 {
+			return true
+		}
+	}
+	return false
 }

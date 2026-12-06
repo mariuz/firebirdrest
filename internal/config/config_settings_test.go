@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPostgRESTSettings(t *testing.T) {
@@ -135,5 +136,31 @@ func TestPostgREST16Settings(t *testing.T) {
 				t.Errorf("%s=%s accepted", env, v)
 			}
 		})
+	}
+}
+
+func TestStatementTimeoutSettings(t *testing.T) {
+	t.Setenv("FBREST_DB_URI", "u:p@localhost/db")
+	t.Setenv("FBREST_DB_STATEMENT_TIMEOUT", "2.5")
+	t.Setenv("FBREST_DB_ROLE_STATEMENT_TIMEOUT", "web_anon=1, Reports=120 ,web_user=0")
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for role, want := range map[string]time.Duration{"web_anon": time.Second, "REPORTS": 120 * time.Second, "web_user": 0, "other": 2500 * time.Millisecond} {
+		if got := c.StatementTimeout(role); got != want {
+			t.Errorf("%s: got %v, want %v", role, got, want)
+		}
+	}
+	for _, bad := range []string{"web_anon", "web anon=1", "web_anon=-1", "web_anon=x"} {
+		t.Setenv("FBREST_DB_ROLE_STATEMENT_TIMEOUT", bad)
+		if _, err := Load(""); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+	t.Setenv("FBREST_DB_ROLE_STATEMENT_TIMEOUT", "")
+	t.Setenv("FBREST_DB_STATEMENT_TIMEOUT", "-1")
+	if _, err := Load(""); err == nil {
+		t.Error("negative timeout: no error")
 	}
 }

@@ -31,6 +31,8 @@ jwt-secret = "a long random string of at least 32 characters"
 | `db-pool-max-idletime` | `FBREST_DB_POOL_MAX_IDLETIME` | `300` | seconds an unused connection stays open; `0` keeps it |
 | `db-max-rows` | `FBREST_DB_MAX_ROWS` | `0` | maximum rows per read (`0` = no limit); also where `Prefer: count=estimated` switches to the estimate (1000 when `0`) |
 | `db-pre-request` | `FBREST_DB_PRE_REQUEST` | none | executable procedure run at the start of each request (`proc` or `schema.proc`) |
+| `db-statement-timeout` | `FBREST_DB_STATEMENT_TIMEOUT` | `0` (off) | seconds (fractions allowed) a statement may run before Firebird cancels it with `504`; Firebird 4+ ([details](security.md#statement-timeouts)) |
+| `db-role-statement-timeout` | `FBREST_DB_ROLE_STATEMENT_TIMEOUT` | none | per-role timeouts overriding `db-statement-timeout`: `web_anon=2, reports=120`; `0` means no limit for that role |
 | `db-tx-end` | `FBREST_DB_TX_END` | `commit-allow-override` | how transactions end: `commit`, `commit-allow-override`, `rollback` or `rollback-allow-override`; only the `-allow-override` modes honour `Prefer: tx=` ([details](security.md#transactions)) |
 | `db-root-spec` | `FBREST_DB_ROOT_SPEC` | none | a function or procedure whose result answers `GET /` instead of the generated OpenAPI document |
 | `db-safe-updates` | `FBREST_DB_SAFE_UPDATES` | `true` | refuse `PATCH`/`DELETE` without filters or `limit` |

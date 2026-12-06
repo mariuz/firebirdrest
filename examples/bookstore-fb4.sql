@@ -18,10 +18,21 @@ AS
 BEGIN
   RETURN RDB$GET_CONTEXT('SYSTEM', 'SESSION_TIMEZONE');
 END^
+
+-- busy work for n loops, to try db-statement-timeout: GET /rpc/spin?n=100000000
+CREATE FUNCTION spin(n INTEGER) RETURNS INTEGER
+AS
+DECLARE i INTEGER = 0;
+BEGIN
+  WHILE (i < n) DO i = i + 1;
+  RETURN i;
+END^
 SET TERM ; ^
 
 GRANT SELECT ON meetings TO ROLE web_anon;
 GRANT ALL ON meetings TO ROLE web_user;
 GRANT EXECUTE ON FUNCTION session_zone TO ROLE web_anon;
 GRANT EXECUTE ON FUNCTION session_zone TO ROLE web_user;
+GRANT EXECUTE ON FUNCTION spin TO ROLE web_anon;
+GRANT EXECUTE ON FUNCTION spin TO ROLE web_user;
 COMMIT;

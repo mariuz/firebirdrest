@@ -68,6 +68,9 @@ firebirdrest -dump-config /etc/firebirdrest.conf    # every setting in use, secr
 - [ ] **Rate limits** with `server-rate-limit` and `server-rate-limit-anon`, here or in the proxy.
   ([Rate and concurrency limits](security.md#rate-and-concurrency-limits))
 - [ ] **`server-max-concurrent` below `db-pool`**, so one client can't take every connection.
+- [ ] **A statement timeout** on Firebird 4+ (`db-statement-timeout`, and `db-role-statement-timeout`
+  for roles that need more or less), so Firebird cancels runaway queries.
+  ([Statement timeouts](security.md#statement-timeouts))
 - [ ] **`server-request-timeout`** (60 s by default) and **`server-max-body-size`** (16 MB) fit
   your slowest legitimate request and largest upload. ([Request limits](security.md#request-limits))
 - [ ] **Pool sizes add up**: each role in use opens up to `db-pool` connections, per instance.

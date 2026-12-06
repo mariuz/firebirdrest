@@ -324,6 +324,31 @@ A request is bounded in time and size, so one client can't tie up the server:
 The body is read in full before the transaction starts, so a slow client never holds a database
 connection while sending.
 
+### Statement timeouts
+
+`server-request-timeout` answers the client and drops the database connection, but Firebird may
+keep running the statement until it next talks to the client. On Firebird 4 and later, a
+statement timeout has Firebird itself cancel statements that run too long, as PostgreSQL's
+`statement_timeout` does for PostgREST:
+
+```ini
+db-statement-timeout = 5                        # seconds, for every role
+db-role-statement-timeout = "web_anon=1, reports=120, batch=0"   # per role; 0 = no limit
+```
+
+Each role's connections run `SET STATEMENT TIMEOUT` when they open, so the limit costs nothing per
+request. A cancelled statement rolls back its transaction and answers `504` with Firebird's
+SQLSTATE `HY008`:
+
+```json
+{"code":"HY008","message":"operation was cancelled","details":"Attachment level timeout expired.","hint":"the statement ran longer than the role's statement timeout (db-statement-timeout)"}
+```
+
+PostgREST sets `statement_timeout` per role with `ALTER ROLE`; Firebird roles carry no settings,
+so the timeouts live in the configuration. Keep them below `server-request-timeout`, so the
+database stops first. Firebird 3 has no statement timeouts: FirebirdREST logs a warning there and
+runs statements without a limit.
+
 ### CORS
 
 `server-cors-allowed-origins = "*"` (the default) answers any origin with

@@ -24,6 +24,19 @@ Client code written against the documented API keeps working. If you use
 [firebirdrest-js](https://github.com/mariuz/firebirdrest-js), its suite skips features newer
 than the server, so a newer client works with an older server.
 
+## 0.12.0 → 0.13.0
+
+| Change | Affects | What to do |
+|---|---|---|
+| `SIGHUP` (`systemctl reload`) applies changed settings from the config file, not only the schema cache, the TLS certificate and `log-level`. Settings that need a restart are logged and keep their values. | Anyone who edits the file and reloads before the edit is meant to take effect. | Check edits with `firebirdrest -check` before reloading; see [Reloading settings](references/configuration.md#reloading-settings). |
+| `GET` answers carry a weak `ETag`, and `If-None-Match` with it answers `304` without a body. | Clients or proxies that treat `304` as an error; browsers handle it. | `server-etag = false` turns it off. |
+| `admin-server-port` equal to `server-port`, or the same file for both Unix sockets, is refused at startup. | Configurations that set them so by mistake (the second listener could never start). | Give the admin server its own port or socket. |
+| A warning at startup when FirebirdREST connects as `SYSDBA`, the database owner or a user with `RDB$ADMIN`. | Installations that connect that way: every request bypasses the grants. | Connect as a user without privileges of its own ([Security and roles](references/security.md#the-authenticator-user-and-roles)). |
+
+New and off by default: `client-error-verbosity`, `admin-server-unix-socket`, `server-reuseport`,
+`db-statement-timeout` and `db-role-statement-timeout` (Firebird 4+), `db-uri-read`, and
+`firebirdrest -ready`. `log-query` now takes `true`/`false`; `all` and `disabled` still work.
+
 ## 0.11.0 → 0.12.0
 
 Two behaviour changes in the connection pool:

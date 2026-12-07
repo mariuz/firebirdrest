@@ -5,6 +5,8 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-07
+
 ### Added
 - `firebirdrest -ready` checks the running server through its admin server and exits with 0 when
   it is ready: a health check for the Docker image, which has no shell or `curl`.
@@ -39,11 +41,18 @@ All notable changes to FirebirdREST are listed here. The project follows
   `Content-Length`; error responses carry `Proxy-Status` and, with `server-timing-enabled`,
   `Server-Timing`.
 
-### Changed
+### Behaviour changes to check before upgrading
+- `SIGHUP` (`systemctl reload`) now applies changed settings from the config file; before, it
+  only reloaded the schema cache, the TLS certificate and `log-level`. Don't leave unfinished edits
+  in the file when reloading.
 - `GET` answers carry an `ETag` by default; browsers that cached one send `If-None-Match` and
-  may now get `304` (their `fetch` hands back the cached body as usual).
+  may now get `304` (their `fetch` hands back the cached body as usual). `server-etag = false`
+  turns it off.
+- A configuration where `admin-server-port` equals `server-port`, or both Unix sockets are the
+  same file, is refused.
+
+### Changed
 - `log-query` takes `true` or `false`, as in PostgREST 14; `all` and `disabled` still work.
-- `admin-server-port` may no longer equal `server-port`.
 
 ## [0.12.0] - 2026-11-26
 
@@ -482,7 +491,8 @@ First release. Supports Firebird 3, 4 and 5.
 - `admin-pprof` serves Go profiling endpoints on the admin port.
 - Release workflow can be started from GitHub (Actions, then Release, then Run workflow).
 
-[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/mariuz/firebirdrest/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mariuz/firebirdrest/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mariuz/firebirdrest/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mariuz/firebirdrest/compare/v0.9.0...v0.10.0

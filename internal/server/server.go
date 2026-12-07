@@ -771,6 +771,9 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	if err != nil || held == nil {
 		return err
 	}
+	if s.cfg.ETag && rc.r.Method == http.MethodGet {
+		held.etag(rc.r.Header.Get("If-None-Match"))
+	}
 	held.flush(out, s.timingHeader(rc))
 	return nil
 }

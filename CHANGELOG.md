@@ -21,6 +21,9 @@ All notable changes to FirebirdREST are listed here. The project follows
   `db-role-statement-timeout` (`web_anon=2, reports=120`) make Firebird cancel statements that
   run too long; the request answers `504` with SQLSTATE `HY008`. The example database gains
   `spin(n)` to try it.
+- `ETag` and `304 Not Modified`: a `200` answer to `GET` carries a weak `ETag`, and a request
+  sending it back in `If-None-Match` gets `304` without a body when the result is unchanged. An
+  `ETag` set from SQL is used instead of the hash. `server-etag = false` turns it off.
 - A warning at startup when FirebirdREST connects as `SYSDBA`, the database owner or a user with
   the `RDB$ADMIN` role, which bypass every grant.
 - A [production checklist](https://mariuz.github.io/firebirdrest/references/production/) in the
@@ -30,6 +33,8 @@ All notable changes to FirebirdREST are listed here. The project follows
   `Server-Timing`.
 
 ### Changed
+- `GET` answers carry an `ETag` by default; browsers that cached one send `If-None-Match` and
+  may now get `304` (their `fetch` hands back the cached body as usual).
 - `log-query` takes `true` or `false`, as in PostgREST 14; `all` and `disabled` still work.
 - `admin-server-port` may no longer equal `server-port`.
 

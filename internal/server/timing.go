@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -98,6 +101,46 @@ func (b *txWriter) Write(p []byte) (int, error) {
 	}
 	b.body = append(b.body, p)
 	return len(p), nil
+}
+
+// etag adds an ETag to a 200 response, a hash of its body and of the
+// headers that describe it, unless SQL set one (response.headers), and turns
+// the response into 304 Not Modified when ifNoneMatch lists it.
+func (b *txWriter) etag(ifNoneMatch string) {
+	if b.head || (b.status != 0 && b.status != http.StatusOK) {
+		return
+	}
+	tag := b.h.Get("ETag")
+	if tag == "" {
+		h := sha256.New()
+		for _, k := range []string{"Content-Type", "Content-Range", "Content-Location", "Content-Disposition", "Preference-Applied"} {
+			io.WriteString(h, b.h.Get(k))
+			h.Write([]byte{0})
+		}
+		for _, p := range b.body {
+			h.Write(p)
+		}
+		tag = `W/"` + base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:16]) + `"`
+		b.h.Set("ETag", tag)
+	}
+	if ifNoneMatch != "" && etagMatches(ifNoneMatch, tag) {
+		b.status = http.StatusNotModified
+		b.body = nil
+		b.h.Del("Content-Length")
+	}
+}
+
+// etagMatches compares an If-None-Match list with a tag, weakly (RFC 9110
+// 13.1.2): W/ prefixes are ignored, and * matches anything.
+func etagMatches(list, tag string) bool {
+	tag = strings.TrimPrefix(tag, "W/")
+	for _, t := range strings.Split(list, ",") {
+		t = strings.TrimSpace(t)
+		if t == "*" || strings.TrimPrefix(t, "W/") == tag {
+			return true
+		}
+	}
+	return false
 }
 
 // flush sends the held response, with extra headers added first.

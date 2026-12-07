@@ -99,6 +99,7 @@ Don't add `role=` yourself: FirebirdREST sets the role per request.
 | `server-unix-socket` | `FBREST_SERVER_UNIX_SOCKET` | none | serve on this Unix socket instead of `server-host` and `server-port` ([behind a proxy](deployment.md#behind-a-reverse-proxy)) |
 | `server-unix-socket-mode` | `FBREST_SERVER_UNIX_SOCKET_MODE` | `660` | permissions of the socket file, in octal |
 | `server-reuseport` | `FBREST_SERVER_REUSEPORT` | `false` | set `SO_REUSEPORT` on the API and admin ports, so a new process can start on them before the old one stops (Linux and BSD; [zero-downtime restarts](deployment.md#zero-downtime-restarts)) |
+| `server-etag` | `FBREST_SERVER_ETAG` | `true` | add a weak `ETag` to `200` answers to `GET` and answer `304` when `If-None-Match` lists it ([details](../api/reading.md#caching-with-etag)) |
 | `server-trace-header` | `FBREST_SERVER_TRACE_HEADER` | none | a request header such as `X-Request-Id`, copied into the response and the request log, and visible to PSQL as `request.header.<name>` ([logs](observability.md#logs)) |
 | `server-request-timeout` | `FBREST_SERVER_REQUEST_TIMEOUT` | `60` | seconds a request may take to arrive and to be handled; `0` disables ([details](security.md#request-limits)) |
 | `server-max-body-size` | `FBREST_SERVER_MAX_BODY_SIZE` | `16` | largest request body, in MB (`413` above it) |

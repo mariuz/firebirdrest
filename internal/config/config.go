@@ -43,6 +43,9 @@ type Config struct {
 	DBPoolAcquireTimeout int
 	DBPoolMaxLifetime    int // seconds a connection is kept before it is replaced (0 = forever)
 	DBPoolMaxIdle        int // seconds an unused connection stays open (0 = forever)
+	// ETag adds a weak ETag to 200 responses to GET and answers 304 when
+	// If-None-Match lists it (server-etag).
+	ETag bool
 	// DBStatementTimeout cancels a statement running longer than this
 	// (Firebird 4+, SET STATEMENT TIMEOUT; 0 = no limit).
 	DBStatementTimeout time.Duration
@@ -203,6 +206,7 @@ var keys = map[string]string{
 	"server-reuseport":              "FBREST_SERVER_REUSEPORT",
 	"client-error-verbosity":        "FBREST_CLIENT_ERROR_VERBOSITY",
 	"db-statement-timeout":          "FBREST_DB_STATEMENT_TIMEOUT",
+	"server-etag":                   "FBREST_SERVER_ETAG",
 	"db-role-statement-timeout":     "FBREST_DB_ROLE_STATEMENT_TIMEOUT",
 }
 
@@ -493,6 +497,7 @@ func Load(path string) (*Config, error) {
 	if c.DBPoolAcquireTimeout < 0 || c.DBPoolMaxLifetime < 0 || c.DBPoolMaxIdle < 0 {
 		return nil, fmt.Errorf("db-pool-acquisition-timeout, db-pool-max-lifetime and db-pool-max-idletime must not be negative")
 	}
+	c.ETag = getBool("FBREST_SERVER_ETAG", true)
 	st := strings.TrimSpace(get("FBREST_DB_STATEMENT_TIMEOUT", "0"))
 	if c.DBStatementTimeout, err = parseSeconds(st); err != nil {
 		return nil, fmt.Errorf("db-statement-timeout: %w", err)

@@ -208,6 +208,29 @@ rows actually returned win.
 `HEAD` runs the same query and returns only the headers, so `HEAD` with `Prefer: count=exact`
 gives the count without a body.
 
+## Caching with ETag
+
+A `200` answer to `GET` carries a weak `ETag`, a hash of the body and of the headers that
+describe it (`Content-Type`, `Content-Range`, …). A client that sends it back in
+`If-None-Match` gets `304 Not Modified` with no body when the result hasn't changed:
+
+```sh
+curl -i 'localhost:3000/books?select=id,title&order=id'
+# ETag: W/"l6zos8pzzT2S6af8AWrooA"
+curl -i 'localhost:3000/books?select=id,title&order=id' -H 'If-None-Match: W/"l6zos8pzzT2S6af8AWrooA"'
+# HTTP/1.1 304 Not Modified
+```
+
+Browsers do this on their own for responses they keep in their cache. The query still runs, so a
+`304` saves bandwidth and parsing, not database work; to let browsers and proxies skip the
+request altogether, add `Cache-Control` from SQL
+([status and headers from SQL](rpc.md#status-and-headers-from-sql)). A routine or view can also
+set its own `ETag` there, such as a version number; FirebirdREST then compares `If-None-Match`
+with that instead of hashing.
+
+`HEAD`, other statuses (`206` included) and writes have no `ETag`. `server-etag = false` turns
+it off.
+
 ## Transactions
 
 Every request runs in its own transaction. `GET` and `HEAD` use a **read-only** transaction, so

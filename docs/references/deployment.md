@@ -215,6 +215,34 @@ must have the setting.
   balancer. Reload each one after DDL; the `POST_EVENT` route reaches all of them at once.
 - See [Benchmarks](../benchmarks.md) for throughput figures and the load tool.
 
+## Read replicas
+
+Firebird 4 and later replicate a database to replicas that accept only reads
+([replication](https://firebirdsql.org/file/documentation/release_notes/html/en/4_0/rlsnotes40.html)).
+With `db-uri-read`, FirebirdREST sends reads there and keeps writes on the primary:
+
+```ini
+db-uri = "authenticator@primary.internal:3050/data/app.fdb"
+db-uri-read = "authenticator@replica.internal:3050/data/app.fdb"
+db-password-file = "/run/secrets/firebird_password"   # used for both unless db-uri-read has a password
+```
+
+- `GET` and `HEAD` requests run on the replica, including `GET /rpc/...` (they use read-only
+  transactions anyway). `POST`, `PATCH`, `PUT` and `DELETE` run on the primary, and so do the
+  schema cache, realtime events, `POST_EVENT` reloads and `/ready`.
+- Each role gets a pool on the replica too, so the replica sees up to roles × `db-pool`
+  connections per instance.
+- If the replica can't be reached, reads go to the primary. The log says so at most once a minute,
+  and `firebirdrest_db_replica_fallbacks_total` counts them; the next reads try the replica again.
+- Replication is asynchronous unless configured otherwise: a read right after a write may not see
+  it yet. To show a client what it just wrote, return it from the write
+  (`Prefer: return=representation`).
+- The replica must have the same schema (Firebird replicates DDL), the same users and the same
+  grants. Reload the schema cache after DDL as usual; it is read from the primary.
+
+Any read-only database works as a replica, including one made with `gfix -mode read_only`; the
+test suite uses such a copy.
+
 ## Upgrading
 
 Download the new binary or pull the new image and restart. Settings and behaviour changes are

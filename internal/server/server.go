@@ -46,11 +46,14 @@ type Server struct {
 	events  *eventHub               // nil unless db-events is set
 	limits  atomic.Pointer[limiter] // nil unless a rate or concurrency limit is set
 	pruning sync.Once
-	tracer  *tracer // nil unless otel-traces-endpoint is set
+
+	replicaWarned atomic.Int64 // when a replica failure was last logged (Unix seconds)
+	tracer        *tracer      // nil unless otel-traces-endpoint is set
 }
 
 // rolePool is the connection pool of one Firebird role plus its statement cache.
 type rolePool struct {
+	read  bool // on the read replica (db-uri-read)
 	db    *sql.DB
 	cache *stmtCache // nil when db-prepared-statements = false
 	reads readTxPool // idle read-only transactions (readtx.go)
@@ -66,7 +69,7 @@ func (s *Server) newRolePool(db *sql.DB) *rolePool {
 
 // New opens the database and loads the schema cache.
 func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, error) {
-	db, err := openPool(cfg, "", 0)
+	db, err := openPool(cfg, cfg.DBURI, "", 0)
 	if err != nil {
 		return nil, err
 	}
@@ -163,8 +166,7 @@ func withParam(dsn, key, value string) string {
 	return dsn + sep + key + "=" + url.QueryEscape(value)
 }
 
-func openPool(cfg *config.Config, role string, stmtTimeout time.Duration) (*sql.DB, error) {
-	dsn := cfg.DBURI
+func openPool(cfg *config.Config, dsn, role string, stmtTimeout time.Duration) (*sql.DB, error) {
 	if role != "" {
 		dsn = withParam(dsn, "role", role)
 	}
@@ -234,12 +236,45 @@ func (s *Server) poolList() []*rolePool {
 }
 
 func (s *Server) pool(ctx context.Context, role string) (*rolePool, error) {
+	return s.poolOn(ctx, role, false)
+}
+
+// readPool returns the role's pool on the read replica (db-uri-read), or
+// on the primary when there is none or it can't be reached.
+func (s *Server) readPool(ctx context.Context, role string) (*rolePool, error) {
+	if s.conf().DBURIRead == "" || role == "" {
+		return s.pool(ctx, role)
+	}
+	p, err := s.poolOn(ctx, role, true)
+	if err != nil && connectionLost(err) && ctx.Err() == nil {
+		s.replicaDown(err)
+		return s.pool(ctx, role)
+	}
+	return p, err
+}
+
+// replicaDown counts a read sent to the primary because the replica failed,
+// and logs it at most once a minute.
+func (s *Server) replicaDown(err error) {
+	s.m.replicaFallbacks.Add(1)
+	now := time.Now().Unix()
+	if last := s.replicaWarned.Load(); now-last >= 60 && s.replicaWarned.CompareAndSwap(last, now) {
+		s.log.Warn("db-uri-read cannot be reached; reading from db-uri", "err", err)
+	}
+}
+
+func (s *Server) poolOn(ctx context.Context, role string, read bool) (*rolePool, error) {
 	if role == "" {
 		return s.basep, nil
 	}
 	// Firebird folds unquoted role names to upper case, so "web_user" and
 	// "WEB_USER" are one role and share a pool
 	key := strings.ToUpper(role)
+	dsn := s.conf().DBURI
+	if read {
+		key += readKey
+		dsn = s.conf().DBURIRead
+	}
 	s.mu.Lock()
 	if p, ok := s.pools[key]; ok {
 		s.mu.Unlock()
@@ -247,7 +282,7 @@ func (s *Server) pool(ctx context.Context, role string) (*rolePool, error) {
 	}
 	s.mu.Unlock()
 	// opened without the lock: the round trips must not stall other roles
-	p, err := openPool(s.conf(), role, s.statementTimeout(role))
+	p, err := openPool(s.conf(), dsn, role, s.statementTimeout(role))
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +298,7 @@ func (s *Server) pool(ctx context.Context, role string) (*rolePool, error) {
 			Hint:    fmt.Sprintf("GRANT %s TO USER <authenticator>", role)}
 	}
 	rp := s.newRolePool(p)
+	rp.read = read
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if other, ok := s.pools[key]; ok { // another request opened it meanwhile
@@ -627,7 +663,13 @@ func readOnly(method string) bool { return method == http.MethodGet || method ==
 // the request context variables and running the optional pre-request procedure.
 func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	ctx := rc.r.Context()
-	p, err := s.pool(ctx, rc.role)
+	var p *rolePool
+	var err error
+	if ro {
+		p, err = s.readPool(ctx, rc.role)
+	} else {
+		p, err = s.pool(ctx, rc.role)
+	}
 	if err != nil {
 		return err
 	}
@@ -642,13 +684,30 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	var conn *sql.Conn
 	var tx *sql.Tx
 	if reuse {
-		if rt, err = p.acquireRead(ctx, s.conf().DBPoolAcquireTimeout); err != nil {
+		rt, err = p.acquireRead(ctx, s.conf().DBPoolAcquireTimeout)
+		if err != nil && p.read && connectionLost(err) && ctx.Err() == nil {
+			// the replica went away: this read goes to the primary, the
+			// next ones try the replica again
+			s.replicaDown(err)
+			if p, err = s.pool(ctx, rc.role); err == nil {
+				rt, err = p.acquireRead(ctx, s.conf().DBPoolAcquireTimeout)
+			}
+		}
+		if err != nil {
 			return err
 		}
 		conn, tx = rt.conn, rt.tx
 	} else {
 		p.freeForWrite()
-		if conn, err = acquire(ctx, p.db, s.conf().DBPoolAcquireTimeout); err != nil {
+		conn, err = acquire(ctx, p.db, s.conf().DBPoolAcquireTimeout)
+		if err != nil && p.read && connectionLost(err) && ctx.Err() == nil {
+			s.replicaDown(err)
+			if p, err = s.pool(ctx, rc.role); err == nil {
+				p.freeForWrite()
+				conn, err = acquire(ctx, p.db, s.conf().DBPoolAcquireTimeout)
+			}
+		}
+		if err != nil {
 			return err
 		}
 		defer conn.Close() // back to the pool once the transaction has ended
@@ -955,7 +1014,7 @@ func pickSchema(cat *schema.Catalog, r *http.Request) (*schema.Schema, error) {
 // DumpSchema connects with cfg, loads the schema cache and returns it as
 // JSON (-dump-schema).
 func DumpSchema(ctx context.Context, cfg *config.Config) ([]byte, error) {
-	db, err := openPool(cfg, "", 0)
+	db, err := openPool(cfg, cfg.DBURI, "", 0)
 	if err != nil {
 		return nil, err
 	}
@@ -1051,3 +1110,6 @@ func (s *Server) Apply(cfg *config.Config) (changed, restart []string, err error
 	}
 	return changed, restart, nil
 }
+
+// readKey marks a replica pool in Server.pools.
+const readKey = "@read"

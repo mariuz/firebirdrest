@@ -27,6 +27,10 @@ All notable changes to FirebirdREST are listed here. The project follows
 - `ETag` and `304 Not Modified`: a `200` answer to `GET` carries a weak `ETag`, and a request
   sending it back in `If-None-Match` gets `304` without a body when the result is unchanged. An
   `ETag` set from SQL is used instead of the hash. `server-etag = false` turns it off.
+- `db-uri-read`: a read replica. `GET` and `HEAD` requests run there, writes on `db-uri`; reads
+  go to the primary while the replica can't be reached. Pool metrics gain a `db` label
+  (`primary`, `read`) when it is set, and `firebirdrest_db_replica_fallbacks_total` counts the
+  fallbacks.
 - A warning at startup when FirebirdREST connects as `SYSDBA`, the database owner or a user with
   the `RDB$ADMIN` role, which bypass every grant.
 - A [production checklist](https://mariuz.github.io/firebirdrest/references/production/) in the

@@ -164,3 +164,25 @@ func TestStatementTimeoutSettings(t *testing.T) {
 		t.Error("negative timeout: no error")
 	}
 }
+
+func TestReadReplicaSettings(t *testing.T) {
+	pf := filepath.Join(t.TempDir(), "pw")
+	os.WriteFile(pf, []byte("s3cret\n"), 0o600)
+	t.Setenv("FBREST_DB_URI", "authenticator@primary/db")
+	t.Setenv("FBREST_DB_PASSWORD_FILE", pf)
+	t.Setenv("FBREST_DB_URI_READ", "authenticator@replica/db")
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DBURIRead != "authenticator:s3cret@replica/db" {
+		t.Errorf("db-uri-read %q", c.DBURIRead)
+	}
+	if strings.Contains(c.Dump(), "s3cret") {
+		t.Error("-dump-config shows the password")
+	}
+	t.Setenv("FBREST_DB_URI_READ", "reader:other@replica/db") // its own password
+	if c, err = Load(""); err != nil || c.DBURIRead != "reader:other@replica/db" {
+		t.Errorf("own password: %q %v", c.DBURIRead, err)
+	}
+}

@@ -51,6 +51,7 @@ list below.
 | `response.headers` | a GUC of any length | a context variable holds 255 characters; longer values continue in `response.headers.2` … `.16` |
 | Statement timeout | `ALTER ROLE … SET statement_timeout` | `db-statement-timeout` and `db-role-statement-timeout` in the configuration (Firebird 4+); cancelled statements answer `504` |
 | `ETag` / `304` | not built in | a weak `ETag` on `200` answers to `GET`, and `304 Not Modified` for `If-None-Match` (`server-etag`) |
+| Read replicas | not built in (a proxy or a separate instance per replica) | `db-uri-read`: `GET` and `HEAD` go to a replica, writes to the primary, with a fallback when the replica is down |
 | `db-tx-end` default | `commit` (`Prefer: tx` ignored) | `commit-allow-override`, so `Prefer: tx=rollback` keeps working as before |
 | Claims in SQL | `current_setting('request.jwt.claims')::json` | `RDB$GET_CONTEXT('USER_TRANSACTION', 'request.jwt.claim.<name>')`, one variable per claim (Firebird has no JSON functions) |
 | Computed fields / relationships | functions taking a table row | routines whose parameters are `TYPE OF COLUMN <table>.<col>` |

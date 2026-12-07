@@ -61,11 +61,16 @@ jobs:
             docker exec ${{ job.services.firebird.id }} /opt/firebird/bin/isql \
               -user SYSDBA -password masterkey localhost:/var/lib/firebird/data/test.fdb -i /tmp/bookstore-fb6.sql
           esac
+      - name: Make a read-only copy standing in for a replica
+        run: |
+          docker cp examples/make-replica.sh ${{ job.services.firebird.id }}:/tmp/make-replica.sh
+          docker exec ${{ job.services.firebird.id }} sh /tmp/make-replica.sh
       - name: Vet
         run: go vet ./...
       - name: Test
         env:
           FBREST_TEST_DB_URI: authenticator:authenticator@localhost:3050/var/lib/firebird/data/test.fdb
+          FBREST_TEST_DB_URI_READ: authenticator:authenticator@localhost:3050/var/lib/firebird/data/replica.fdb
         run: go test -race -count=1 ./...
 
   fuzz:

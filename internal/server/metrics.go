@@ -24,10 +24,13 @@ type metrics struct {
 	duration map[string]*histogram // by method
 	errors   map[string]uint64     // error responses by code
 
-	reloads       atomic.Uint64
-	reloadErrors  atomic.Uint64
-	lastLoadNanos atomic.Int64 // how long the last successful schema load took
-	lastLoadAt    atomic.Int64 // unix seconds of the last successful load
+	reloads      atomic.Uint64
+	reloadErrors atomic.Uint64
+	// replicaFallbacks counts reads sent to the primary because the
+	// replica (db-uri-read) failed
+	replicaFallbacks atomic.Uint64
+	lastLoadNanos    atomic.Int64 // how long the last successful schema load took
+	lastLoadAt       atomic.Int64 // unix seconds of the last successful load
 
 	jwtCacheHits   atomic.Uint64
 	jwtCacheMisses atomic.Uint64
@@ -184,11 +187,18 @@ func (s *Server) writeMetrics(out io.Writer) {
 	if s.basep != nil {
 		pools = append(pools, poolRow{"", s.basep})
 	}
-	for role, rp := range s.pools {
-		pools = append(pools, poolRow{role, rp})
+	for key, rp := range s.pools {
+		pools = append(pools, poolRow{strings.TrimSuffix(key, readKey), rp})
 	}
 	s.mu.Unlock()
-	sort.Slice(pools, func(i, j int) bool { return pools[i].role < pools[j].role })
+	sort.Slice(pools, func(i, j int) bool {
+		if pools[i].role != pools[j].role {
+			return pools[i].role < pools[j].role
+		}
+		return !pools[i].rp.read
+	})
+	// with a read replica, a db label tells its pools from the primary's
+	replica := s.conf().DBURIRead != ""
 	type stat struct {
 		name, typ, help string
 		val             func(poolRow) (float64, bool)
@@ -229,12 +239,28 @@ func (s *Server) writeMetrics(out io.Writer) {
 			}},
 	}
 	for _, st := range stats {
-		head(st.name, st.typ, st.help+" The role label is empty for the connection without a role, used for the schema cache.")
+		help := st.help + " The role label is empty for the connection without a role, used for the schema cache."
+		if replica {
+			help += " The db label is primary (db-uri) or read (db-uri-read)."
+		}
+		head(st.name, st.typ, help)
 		for _, p := range pools {
 			if v, ok := st.val(p); ok {
-				fmt.Fprintf(&b, "%s{role=%s} %s\n", st.name, lv(p.role), num(v))
+				if !replica {
+					fmt.Fprintf(&b, "%s{role=%s} %s\n", st.name, lv(p.role), num(v))
+					continue
+				}
+				db := "primary"
+				if p.rp.read {
+					db = "read"
+				}
+				fmt.Fprintf(&b, "%s{role=%s,db=%s} %s\n", st.name, lv(p.role), lv(db), num(v))
 			}
 		}
+	}
+	if replica {
+		head("firebirdrest_db_replica_fallbacks_total", "counter", "Reads sent to db-uri because db-uri-read could not be reached.")
+		fmt.Fprintf(&b, "firebirdrest_db_replica_fallbacks_total %d\n", m.replicaFallbacks.Load())
 	}
 
 	// schema cache

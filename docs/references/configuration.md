@@ -23,6 +23,7 @@ jwt-secret = "a long random string of at least 32 characters"
 | Key | Environment | Default | |
 |---|---|---|---|
 | `db-uri` | `FBREST_DB_URI` | (required) | `user:password@host[:port]/path/to/db.fdb[?options]` |
+| `db-uri-read` | `FBREST_DB_URI_READ` | none | a read replica: `GET` and `HEAD` requests run there, writes on `db-uri` ([read replicas](deployment.md#read-replicas)) |
 | `db-password-file` | `FBREST_DB_PASSWORD_FILE` | none | read the database password from this file (a Docker or Kubernetes secret); `db-uri` then names the user without a password: `authenticator@db:3050/data/app.fdb` |
 | `db-anon-role` | `FBREST_DB_ANON_ROLE` | none | role for requests without a JWT; empty means a token is required |
 | `db-pool` | `FBREST_DB_POOL` | `10` | connections per role |

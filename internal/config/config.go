@@ -17,8 +17,10 @@ import (
 
 // Config holds all runtime settings.
 type Config struct {
-	DBURI         string // nakagami/firebirdsql DSN: user:password@host:port/path/to/db.fdb
-	DBAnonRole    string // role for requests without a JWT ("" = reject them)
+	DBURI      string // nakagami/firebirdsql DSN: user:password@host:port/path/to/db.fdb
+	DBAnonRole string // role for requests without a JWT ("" = reject them)
+	// DBURIRead is a read replica: GET and HEAD requests run there ("" = none).
+	DBURIRead     string
 	DBPool        int
 	DBMaxRows     int
 	DBPreRequest  string // executable procedure run before each request
@@ -144,6 +146,7 @@ func RedactURI(uri string) string {
 // keys maps config-file keys to environment variable names.
 var keys = map[string]string{
 	"db-uri":                        "FBREST_DB_URI",
+	"db-uri-read":                   "FBREST_DB_URI_READ",
 	"db-anon-role":                  "FBREST_DB_ANON_ROLE",
 	"db-pool":                       "FBREST_DB_POOL",
 	"db-max-rows":                   "FBREST_DB_MAX_ROWS",
@@ -556,10 +559,20 @@ func Load(path string) (*Config, error) {
 	if c.DBURI == "" {
 		return nil, fmt.Errorf("db-uri (FBREST_DB_URI) is required, e.g. user:password@localhost:3050/var/lib/firebird/data/app.fdb")
 	}
+	c.DBURIRead = strings.TrimSpace(get("FBREST_DB_URI_READ", ""))
 	if pf := strings.TrimSpace(get("FBREST_DB_PASSWORD_FILE", "")); pf != "" {
 		if c.DBURI, err = withPasswordFile(c.DBURI, pf); err != nil {
 			return nil, err
 		}
+		// the replica takes the same password unless its URI has one
+		if at := strings.Index(c.DBURIRead, "@"); at > 0 && !strings.Contains(c.DBURIRead[:at], ":") {
+			if c.DBURIRead, err = withPasswordFile(c.DBURIRead, pf); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if c.DBURIRead != "" && c.DBURIRead == c.DBURI {
+		c.Warnings = append(c.Warnings, "db-uri-read is the same as db-uri: reads gain nothing")
 	}
 	for _, iss := range strings.Split(get("FBREST_JWT_ISS", ""), ",") {
 		if iss = strings.TrimSpace(iss); iss != "" {
@@ -609,7 +622,7 @@ func (c *Config) Dump() string {
 	for _, k := range names {
 		v := c.effective[k]
 		switch {
-		case k == "db-uri":
+		case k == "db-uri" || k == "db-uri-read":
 			v = RedactURI(v)
 		case secretKeys[k] && v != "" && !strings.HasPrefix(v, "@"):
 			v = "***"

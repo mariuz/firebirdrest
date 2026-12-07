@@ -58,6 +58,10 @@ reads the schema cache.
 | `firebirdrest_stmt_cache_misses_total` | counter | statements that had to be prepared |
 | `firebirdrest_stmt_cache_entries` | gauge | statements in the cache |
 
+With a [read replica](deployment.md#read-replicas), these metrics also have a `db` label,
+`primary` or `read`, and `firebirdrest_db_replica_fallbacks_total` counts reads sent to the
+primary because the replica could not be reached.
+
 A rising `firebirdrest_db_pool_waits_total` means requests queue for connections: raise
 `db-pool`, or check for slow queries. The statement cache metrics are absent with
 `db-prepared-statements = 0`.

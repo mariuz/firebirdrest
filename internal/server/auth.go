@@ -16,22 +16,22 @@ import (
 func (s *Server) authenticate(rc *reqCtx) error {
 	h := rc.r.Header.Get("Authorization")
 	if h == "" {
-		if s.cfg.DBAnonRole == "" {
+		if s.conf().DBAnonRole == "" {
 			return &query.Error{Status: 401, Code: "FBRST302",
 				Message: "anonymous access is disabled", Hint: "send an Authorization: Bearer <JWT> header"}
 		}
-		rc.role, rc.anon = s.cfg.DBAnonRole, true
+		rc.role, rc.anon = s.conf().DBAnonRole, true
 		return nil
 	}
 	scheme, token, ok := strings.Cut(h, " ")
 	if !ok || !strings.EqualFold(scheme, "bearer") || strings.TrimSpace(token) == "" {
 		return jwtError("expected Authorization: Bearer <token>")
 	}
-	if !s.jwt.enabled() {
+	if !s.jwtv().enabled() {
 		return &query.Error{Status: 500, Code: "FBRST300", Message: "server lacks JWT secret",
 			Hint: "set jwt-secret or jwt-jwks-url"}
 	}
-	claims, err := s.jwt.verify(strings.TrimSpace(token))
+	claims, err := s.jwtv().verify(strings.TrimSpace(token))
 	if err != nil {
 		switch {
 		case errors.Is(err, jwt.ErrTokenExpired):
@@ -46,12 +46,12 @@ func (s *Server) authenticate(rc *reqCtx) error {
 		return jwtError(err.Error())
 	}
 	rc.claims = claims // shared with the JWT cache: read only
-	role := claimPath(claims, s.cfg.JWTRoleClaim)
+	role := claimPath(claims, s.conf().JWTRoleClaim)
 	if role == "" {
-		if s.cfg.DBAnonRole == "" {
-			return jwtError(fmt.Sprintf("JWT has no %q claim and no anonymous role is configured", s.cfg.JWTRoleClaim))
+		if s.conf().DBAnonRole == "" {
+			return jwtError(fmt.Sprintf("JWT has no %q claim and no anonymous role is configured", s.conf().JWTRoleClaim))
 		}
-		role = s.cfg.DBAnonRole
+		role = s.conf().DBAnonRole
 	}
 	if !roleName.MatchString(role) {
 		return jwtError(fmt.Sprintf("invalid role name %q", role))

@@ -104,7 +104,7 @@ func planFormat(r *http.Request) string {
 // media type in the for= parameter (default JSON) and write to a discarded
 // response.
 func (s *Server) startPlan(rc *reqCtx, format string) error {
-	if !s.cfg.DBPlan {
+	if !s.conf().DBPlan {
 		return &query.Error{Status: 406, Code: "FBRST107", Message: "query plans are disabled",
 			Hint: "set db-plan-enabled = true to allow Accept: " + mimePlan}
 	}

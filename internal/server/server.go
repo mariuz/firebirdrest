@@ -32,20 +32,21 @@ import (
 
 // Server serves the REST API for one Firebird database.
 type Server struct {
-	cfg     *config.Config
-	base    *sql.DB // connection without a role, used to read the schema
+	cfg     atomic.Pointer[config.Config] // replaced on SIGHUP (Apply)
+	base    *sql.DB                       // connection without a role, used to read the schema
 	catalog atomic.Pointer[schema.Catalog]
 	log     *slog.Logger
 	m       *metrics
-	jwt     *jwtVerifier
+	jwt     atomic.Pointer[jwtVerifier]
 
 	mu    sync.Mutex
 	pools map[string]*rolePool
 	basep *rolePool
 
-	events *eventHub // nil unless db-events is set
-	limits *limiter  // nil unless a rate or concurrency limit is set
-	tracer *tracer   // nil unless otel-traces-endpoint is set
+	events  *eventHub               // nil unless db-events is set
+	limits  atomic.Pointer[limiter] // nil unless a rate or concurrency limit is set
+	pruning sync.Once
+	tracer  *tracer // nil unless otel-traces-endpoint is set
 }
 
 // rolePool is the connection pool of one Firebird role plus its statement cache.
@@ -57,8 +58,8 @@ type rolePool struct {
 
 func (s *Server) newRolePool(db *sql.DB) *rolePool {
 	rp := &rolePool{db: db}
-	if s.cfg.DBPreparedStatements > 0 {
-		rp.cache = newStmtCache(db, s.cfg.DBPreparedStatements, time.Duration(s.cfg.DBPreparedStatementsIdle)*time.Second)
+	if s.conf().DBPreparedStatements > 0 {
+		rp.cache = newStmtCache(db, s.conf().DBPreparedStatements, time.Duration(s.conf().DBPreparedStatementsIdle)*time.Second)
 	}
 	return rp
 }
@@ -69,13 +70,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, base: db, log: log, pools: map[string]*rolePool{}, m: newMetrics()}
+	s := &Server{base: db, log: log, pools: map[string]*rolePool{}, m: newMetrics()}
+	s.cfg.Store(cfg)
 	jv, err := newJWTVerifier(cfg, log, s.m)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	s.jwt = jv
+	s.jwt.Store(jv)
 	s.basep = s.newRolePool(db)
 	if err := s.Reload(ctx); err != nil {
 		db.Close()
@@ -92,14 +94,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if cfg.OTelEndpoint != "" {
 		s.tracer = newTracer(cfg.OTelEndpoint, parseOTLPHeaders(cfg.OTelHeaders), cfg.OTelServiceName, cfg.OTelSampleRatio, log)
 	}
-	s.limits = newLimiter(cfg.RateLimit, cfg.RateLimitAnon, cfg.RateBurst, cfg.MaxConcurrent, cfg.ClientIPHeader)
-	if s.limits != nil {
-		go func() {
-			for range time.Tick(time.Minute) {
-				s.limits.prune()
-			}
-		}()
-	}
+	s.setLimiter(cfg)
 	s.startEvents()
 	return s, nil
 }
@@ -107,7 +102,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 // Reload re-reads the schema cache.
 func (s *Server) Reload(ctx context.Context) error {
 	start := time.Now()
-	cat, err := schema.LoadCatalog(ctx, s.base, s.cfg.DBSchemas)
+	cat, err := schema.LoadCatalog(ctx, s.base, s.conf().DBSchemas)
 	s.m.reloads.Add(1)
 	if err != nil {
 		s.m.reloadErrors.Add(1)
@@ -116,7 +111,7 @@ func (s *Server) Reload(ctx context.Context) error {
 	s.catalog.Store(cat)
 	s.m.lastLoadNanos.Store(int64(time.Since(start)))
 	s.m.lastLoadAt.Store(time.Now().Unix())
-	s.jwt.clearCache()
+	s.jwtv().clearCache()
 	// cached statements may refer to objects that were just altered
 	s.mu.Lock()
 	for _, rp := range append(s.poolList(), s.basep) {
@@ -128,7 +123,7 @@ func (s *Server) Reload(ctx context.Context) error {
 	for _, sc := range cat.Schemas {
 		s.log.Info("schema cache loaded", "firebird", cat.Version, "schema", sc.Name, "relations", len(sc.Relations),
 			"routines", len(sc.Routines), "foreign_keys", len(sc.ForeignKeys),
-			"request_context", s.cfg.DBRequestContext == "always" || s.cfg.DBRequestContext != "never" && sc.UsesRequestContext,
+			"request_context", s.conf().DBRequestContext == "always" || s.conf().DBRequestContext != "never" && sc.UsesRequestContext,
 			"took", time.Since(start).Round(time.Millisecond))
 	}
 	return nil
@@ -140,7 +135,7 @@ func (s *Server) Close() {
 		s.events.close()
 	}
 	s.tracer.close()
-	s.jwt.close()
+	s.jwtv().close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range append(s.poolList(), s.basep) {
@@ -222,7 +217,7 @@ func (s *Server) statementTimeout(role string) time.Duration {
 	if cat := s.catalog.Load(); cat == nil || schema.MajorVersion(cat.Version) < 4 {
 		return 0
 	}
-	return s.cfg.StatementTimeout(role)
+	return s.conf().StatementTimeout(role)
 }
 
 var roleName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]{0,62}$`)
@@ -252,7 +247,7 @@ func (s *Server) pool(ctx context.Context, role string) (*rolePool, error) {
 	}
 	s.mu.Unlock()
 	// opened without the lock: the round trips must not stall other roles
-	p, err := openPool(s.cfg, role, s.statementTimeout(role))
+	p, err := openPool(s.conf(), role, s.statementTimeout(role))
 	if err != nil {
 		return nil, err
 	}
@@ -314,20 +309,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// what a cached response depends on besides the URL
 	rw.Header().Set("Vary", "Accept, Prefer, Range, Accept-Profile, Authorization")
 	var traceVal string
-	if s.cfg.TraceHeader != "" {
-		if traceVal = r.Header.Get(s.cfg.TraceHeader); traceVal != "" {
-			rw.Header().Set(s.cfg.TraceHeader, traceVal)
+	if s.conf().TraceHeader != "" {
+		if traceVal = r.Header.Get(s.conf().TraceHeader); traceVal != "" {
+			rw.Header().Set(s.conf().TraceHeader, traceVal)
 		}
 	}
 	sp := s.tracer.startRequest(r, start)
 	if sp != nil {
 		r = r.WithContext(context.WithValue(r.Context(), spanCtxKey{}, sp))
-		if s.cfg.TraceHeader != "" && r.Header.Get(s.cfg.TraceHeader) != "" {
-			sp.set("http.request.header."+strings.ToLower(s.cfg.TraceHeader), r.Header.Get(s.cfg.TraceHeader))
+		if s.conf().TraceHeader != "" && r.Header.Get(s.conf().TraceHeader) != "" {
+			sp.set("http.request.header."+strings.ToLower(s.conf().TraceHeader), r.Header.Get(s.conf().TraceHeader))
 		}
 	}
-	if s.cfg.ServerTimeout > 0 && !isEventStream(r) {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.cfg.ServerTimeout)*time.Second)
+	if s.conf().ServerTimeout > 0 && !isEventStream(r) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.conf().ServerTimeout)*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
 	}
@@ -353,7 +348,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			attrs = append(attrs, "trace_id", hex.EncodeToString(sp.trace[:]))
 		}
 		if traceVal != "" {
-			attrs = append(attrs, strings.ToLower(s.cfg.TraceHeader), traceVal)
+			attrs = append(attrs, strings.ToLower(s.conf().TraceHeader), traceVal)
 		}
 		s.log.Info("request", attrs...)
 	}()
@@ -370,7 +365,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// the client gets a generic message; the cause goes to the log
 			s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		}
-		if s.cfg.ClientErrorVerbosity == "minimal" && (e.Details != "" || e.Hint != "") {
+		if s.conf().ClientErrorVerbosity == "minimal" && (e.Details != "" || e.Hint != "") {
 			c := *e
 			c.Details, c.Hint = "", ""
 			e = &c
@@ -381,18 +376,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 	origin := r.Header.Get("Origin")
-	if origin == "" || s.cfg.CORSOrigins == "" {
+	if origin == "" || s.conf().CORSOrigins == "" {
 		return
 	}
 	h := w.Header()
-	if s.cfg.CORSOrigins == "*" {
+	if s.conf().CORSOrigins == "*" {
 		// any origin, without credentials: a reflected origin plus
 		// Allow-Credentials would let any site read responses with a
 		// browser-stored credential
 		h.Set("Access-Control-Allow-Origin", "*")
 	} else {
 		allowed := false
-		for _, o := range strings.Split(s.cfg.CORSOrigins, ",") {
+		for _, o := range strings.Split(s.conf().CORSOrigins, ",") {
 			if strings.TrimSpace(o) == origin {
 				allowed = true
 			}
@@ -409,8 +404,8 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	expose := "Content-Encoding, Content-Location, Content-Range, Content-Type, Date, Location, Server, Transfer-Encoding, Range-Unit, Preference-Applied, Content-Profile, Retry-After"
-	if s.cfg.TraceHeader != "" {
-		expose += ", " + s.cfg.TraceHeader
+	if s.conf().TraceHeader != "" {
+		expose += ", " + s.conf().TraceHeader
 	}
 	h.Set("Access-Control-Expose-Headers", expose)
 	if r.Method == http.MethodOptions {
@@ -459,7 +454,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			return &query.Error{Status: 405, Code: "FBRST117", Message: "only GET is allowed on /"}
 		}
-		if s.cfg.DBRootSpec != "" {
+		if s.conf().DBRootSpec != "" {
 			return s.rootSpec(w, r, sc)
 		}
 		return s.serveOpenAPI(w, r, sc)
@@ -468,8 +463,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 	if normalizeAccept(r) {
 		r = r.WithContext(query.WithStripNulls(r.Context()))
 	}
-	rc := &reqCtx{w: w, r: r, sc: sc, prefer: parsePrefer(r.Header.Values("Prefer")), traceHeader: s.cfg.TraceHeader}
-	if s.cfg.ServerTiming {
+	rc := &reqCtx{w: w, r: r, sc: sc, prefer: parsePrefer(r.Header.Values("Prefer")), traceHeader: s.conf().TraceHeader}
+	if s.conf().ServerTiming {
 		defer func() {
 			if err != nil { // a success adds it when the response is sent
 				w.Header().Set("Server-Timing", rc.timing.header())
@@ -479,7 +474,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 	if err := rc.prefer.check(); err != nil {
 		return err
 	}
-	if err := rc.prefer.txEnd(s.cfg.DBTxEnd); err != nil {
+	if err := rc.prefer.txEnd(s.conf().DBTxEnd); err != nil {
 		return err
 	}
 	if err := s.readRequestBody(rc); err != nil {
@@ -501,8 +496,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 	if sp := spanFrom(r.Context()); sp != nil {
 		sp.set("firebirdrest.role", rc.role)
 	}
-	if s.limits != nil {
-		release, err := s.limits.admit(rc, parts[0] == "events")
+	if l := s.limits.Load(); l != nil {
+		release, err := l.admit(rc, parts[0] == "events")
 		if err != nil {
 			var le *limitError
 			if errors.As(err, &le) {
@@ -602,7 +597,7 @@ func (s *Server) readRequestBody(rc *reqCtx) error {
 	if r.Body == nil || r.ContentLength == 0 || r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return nil
 	}
-	max := int64(s.cfg.ServerMaxBody) << 20
+	max := int64(s.conf().ServerMaxBody) << 20
 	if max <= 0 {
 		max = 16 << 20 // the config default, for a Config built by hand
 	}
@@ -642,18 +637,18 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	// features (the batch API) can reach the connection it runs on.
 	// (plans read the MON$ tables, whose snapshot is taken once per
 	// transaction, so they need a fresh one)
-	reuse := ro && !s.cfg.DBReadTxFresh && rc.plan == nil
+	reuse := ro && !s.conf().DBReadTxFresh && rc.plan == nil
 	var rt *readTx
 	var conn *sql.Conn
 	var tx *sql.Tx
 	if reuse {
-		if rt, err = p.acquireRead(ctx, s.cfg.DBPoolAcquireTimeout); err != nil {
+		if rt, err = p.acquireRead(ctx, s.conf().DBPoolAcquireTimeout); err != nil {
 			return err
 		}
 		conn, tx = rt.conn, rt.tx
 	} else {
 		p.freeForWrite()
-		if conn, err = acquire(ctx, p.db, s.cfg.DBPoolAcquireTimeout); err != nil {
+		if conn, err = acquire(ctx, p.db, s.conf().DBPoolAcquireTimeout); err != nil {
 			return err
 		}
 		defer conn.Close() // back to the pool once the transaction has ended
@@ -669,7 +664,7 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 		stmts = &stmtSpans{parent: tsp}
 	}
 	rc.tx = &cachedTx{tx: tx, conn: conn, cache: p.cache, stmts: stmts}
-	if s.cfg.LogQuery {
+	if s.conf().LogQuery {
 		rc.tx.log = s.log.With("role", rc.role)
 	}
 	// hold the response until COMMIT succeeds (plan mode discards it anyway)
@@ -771,7 +766,7 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	if err != nil || held == nil {
 		return err
 	}
-	if s.cfg.ETag && rc.r.Method == http.MethodGet {
+	if s.conf().ETag && rc.r.Method == http.MethodGet {
 		held.etag(rc.r.Header.Get("If-None-Match"))
 	}
 	held.flush(out, s.timingHeader(rc))
@@ -780,7 +775,7 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 
 // timingHeader adds Server-Timing when server-timing-enabled is set.
 func (s *Server) timingHeader(rc *reqCtx) func(http.Header) {
-	if !s.cfg.ServerTiming {
+	if !s.conf().ServerTiming {
 		return nil
 	}
 	return func(h http.Header) { h.Set("Server-Timing", rc.timing.header()) }
@@ -792,9 +787,9 @@ func (s *Server) timingHeader(rc *reqCtx) func(http.Header) {
 // request left in a reused transaction; the ones not set now are cleared.
 // It returns the names set.
 func (s *Server) setContext(rc *reqCtx, prev map[string]bool) (map[string]bool, error) {
-	withVars := s.cfg.DBRequestContext == "always" ||
-		s.cfg.DBRequestContext != "never" && rc.sc.UsesRequestContext
-	pre := s.cfg.DBPreRequest
+	withVars := s.conf().DBRequestContext == "always" ||
+		s.conf().DBRequestContext != "never" && rc.sc.UsesRequestContext
+	pre := s.conf().DBPreRequest
 	if !withVars && pre == "" && len(prev) == 0 {
 		return nil, nil // nothing in the database reads the variables: save a round trip
 	}
@@ -975,10 +970,10 @@ func DumpSchema(ctx context.Context, cfg *config.Config) ([]byte, error) {
 // preRequestResponds reports whether the db-pre-request procedure may set
 // response.status or response.headers.
 func (s *Server) preRequestResponds(sc *schema.Schema) bool {
-	if s.cfg.DBPreRequest == "" || sc.Response == nil {
+	if s.conf().DBPreRequest == "" || sc.Response == nil {
 		return false
 	}
-	for _, part := range strings.Split(s.cfg.DBPreRequest, ".") {
+	for _, part := range strings.Split(s.conf().DBPreRequest, ".") {
 		if sc.Response.Has(strings.ToUpper(strings.TrimSpace(part))) {
 			return true
 		}
@@ -1008,4 +1003,51 @@ func privilegedLogin(ctx context.Context, db *sql.DB, version string) string {
 		return user + " with the RDB$ADMIN role"
 	}
 	return ""
+}
+
+// conf returns the configuration in use; SIGHUP may replace it.
+func (s *Server) conf() *config.Config { return s.cfg.Load() }
+
+// jwtv returns the token verifier in use; SIGHUP may replace it.
+func (s *Server) jwtv() *jwtVerifier { return s.jwt.Load() }
+
+// setLimiter installs the rate and concurrency limits of cfg (none when it
+// sets none). Clients start with full buckets.
+func (s *Server) setLimiter(cfg *config.Config) {
+	l := newLimiter(cfg.RateLimit, cfg.RateLimitAnon, cfg.RateBurst, cfg.MaxConcurrent, cfg.ClientIPHeader)
+	s.limits.Store(l)
+	if l != nil {
+		s.pruning.Do(func() {
+			go func() {
+				for range time.Tick(time.Minute) {
+					if l := s.limits.Load(); l != nil {
+						l.prune()
+					}
+				}
+			}()
+		})
+	}
+}
+
+// Apply takes the reloadable settings of cfg (see config.Reloaded) into the
+// running server: the JWT keys are read again (also from "@file" secrets
+// and the JWKS URL), and rate limits start afresh when they changed. It
+// returns the settings that changed and those that need a restart. On an
+// error nothing changes.
+func (s *Server) Apply(cfg *config.Config) (changed, restart []string, err error) {
+	next, changed, restart := s.conf().Reloaded(cfg)
+	jv, err := newJWTVerifier(next, s.log, s.m)
+	if err != nil {
+		return nil, nil, err
+	}
+	old := s.jwt.Swap(jv)
+	s.cfg.Store(next)
+	old.close()
+	for _, k := range changed {
+		if strings.HasPrefix(k, "server-rate-") || k == "server-max-concurrent" || k == "server-client-ip-header" {
+			s.setLimiter(next)
+			break
+		}
+	}
+	return changed, restart, nil
 }

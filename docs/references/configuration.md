@@ -114,7 +114,7 @@ Don't add `role=` yourself: FirebirdREST sets the role per request.
 | `admin-server-unix-socket-mode` | `FBREST_ADMIN_SERVER_UNIX_SOCKET_MODE` | `660` | permissions of the admin socket file, in octal |
 | `admin-server-token` | `FBREST_ADMIN_SERVER_TOKEN` | none | bearer token required by `/reload`, `/metrics` and `/debug/pprof/`; at least 16 characters, or `@/path/to/file` |
 | `admin-pprof` | `FBREST_ADMIN_PPROF` | `false` | serve Go profiling at `/debug/pprof/` on the admin port |
-| `log-level` | `FBREST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; `info` logs every request. Changed on `SIGHUP` without a restart |
+| `log-level` | `FBREST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; `info` logs every request
 | `log-query` | `FBREST_LOG_QUERY` | `false` | `true` logs the SQL text of every statement, without its parameter values ([logs](observability.md#logs)); `all` and `disabled`, the older values, still work |
 
 The admin server listens on `127.0.0.1` by default, so only the same machine reaches it. To reach
@@ -162,5 +162,31 @@ Use it to see what FirebirdREST found in a database, or to compare two databases
 
 FirebirdREST retries the database connection with back-off until it succeeds, so it can start
 before Firebird. It stops gracefully on `SIGINT`/`SIGTERM` and reloads the schema cache on
-`SIGUSR1` (not on Windows). `SIGHUP` reloads the schema cache, the TLS certificate and
-`log-level` from the config file and the environment; other settings need a restart.
+`SIGUSR1` (not on Windows). `SIGHUP` also reloads the settings and the TLS certificate; see
+below.
+
+## Reloading settings
+
+`SIGHUP` (`systemctl reload firebirdrest`; not on Windows) reads the config file again and
+applies these settings without a restart, for the requests that start afterwards:
+
+- authentication: `jwt-secret` (an `@file` secret is read again), `jwt-secret-is-base64`,
+  `jwt-jwks-url`, `jwt-jwks-refresh`, `jwt-aud`, `jwt-iss`, `jwt-leeway`, `jwt-role-claim-key`,
+  `jwt-cache-max-entries`, `db-anon-role`
+- limits: `server-rate-limit`, `server-rate-limit-anon`, `server-rate-burst`,
+  `server-max-concurrent`, `server-client-ip-header` (counters start afresh when one changes),
+  `server-max-body-size`, `db-max-rows`
+- behaviour: `db-pre-request`, `db-safe-updates`, `db-aggregates-enabled`, `db-plan-enabled`,
+  `db-request-context`, `db-tx-end`, `db-root-spec`, `db-events-roles`, `openapi-mode`,
+  `openapi-server-proxy-uri`
+- headers: `server-cors-allowed-origins`, `server-timing-enabled`, `server-trace-header`,
+  `server-etag`, `client-error-verbosity`
+- logs: `log-level`, `log-query`
+- the TLS certificate and key files, and the schema cache
+
+The log lists what changed (`settings reloaded changed=db-max-rows,jwt-secret`). Other changed
+settings, such as `db-uri`, `db-pool`, ports and sockets, `db-events`, statement timeouts and
+tracing, keep their current values and are logged as needing a restart. A file that fails to
+load (an invalid value, an unreadable secret) changes nothing and logs the error; check edits
+with `firebirdrest -check` first. Environment variables are fixed when the process starts, so
+only settings from the file can change.

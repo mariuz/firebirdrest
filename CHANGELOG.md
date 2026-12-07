@@ -16,7 +16,10 @@ All notable changes to FirebirdREST are listed here. The project follows
 - `jwt-role-claim-key` takes JSONPath (`$.realm_access.roles[?search(@, "^app_")]`), as in
   PostgREST 13 and later; the older syntax gains the `[?(@ == "x")]` filters.
 - `Prefer: timezone` accepts numeric offsets (`+05:30`, `-04:00`, `-4`).
-- `SIGHUP` also applies a changed `log-level`.
+- `SIGHUP` reloads settings from the config file without a restart: JWT keys and claims, rate
+  and concurrency limits, CORS, `db-max-rows`, `db-anon-role`, the log level and more
+  ([list](https://mariuz.github.io/firebirdrest/references/configuration/#reloading-settings)).
+  Changed settings that need a restart are logged and keep their values.
 - Statement timeouts on Firebird 4+: `db-statement-timeout` and, per role,
   `db-role-statement-timeout` (`web_anon=2, reports=120`) make Firebird cancel statements that
   run too long; the request answers `504` with SQLSTATE `HY008`. The example database gains

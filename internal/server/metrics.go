@@ -258,7 +258,7 @@ func (s *Server) writeMetrics(out io.Writer) {
 	}
 
 	// JWT
-	if l := s.limits; l != nil {
+	if l := s.limits.Load(); l != nil {
 		head("firebirdrest_rate_limited_total", "counter", "Requests refused with 429, by limit.")
 		fmt.Fprintf(&b, "firebirdrest_rate_limited_total{limit=\"rate\"} %d\n", l.refusedRate.Load())
 		fmt.Fprintf(&b, "firebirdrest_rate_limited_total{limit=\"concurrency\"} %d\n", l.refusedConcurrent.Load())
@@ -298,7 +298,7 @@ func (s *Server) writeMetrics(out io.Writer) {
 	fmt.Fprintf(&b, "firebirdrest_jwt_cache_hits_total %d\n", m.jwtCacheHits.Load())
 	head("firebirdrest_jwt_cache_misses_total", "counter", "Tokens validated because they were not in the cache.")
 	fmt.Fprintf(&b, "firebirdrest_jwt_cache_misses_total %d\n", m.jwtCacheMisses.Load())
-	if s.cfg.JWTJWKSURL != "" {
+	if s.conf().JWTJWKSURL != "" {
 		head("firebirdrest_jwks_fetches_total", "counter", "Fetches of jwt-jwks-url.")
 		fmt.Fprintf(&b, "firebirdrest_jwks_fetches_total %d\n", m.jwksFetches.Load())
 		head("firebirdrest_jwks_fetch_errors_total", "counter", "Failed fetches of jwt-jwks-url.")

@@ -13,9 +13,9 @@ import (
 )
 
 // reloadOnSignal reloads the schema cache on SIGUSR1. SIGHUP also re-reads
-// the settings that apply without a restart (log-level) and the TLS
-// certificate (when one is configured), so `systemctl reload` after a
-// certificate renewal or a log-level change picks them up.
+// the configuration, applying the settings that need no restart (JWT keys,
+// limits, CORS, log level, ...), and the TLS certificate (when one is
+// configured), so `systemctl reload` picks them up.
 func reloadOnSignal(srv *server.Server, certs *certStore, log *slog.Logger, reloadConfig func()) {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGUSR1, syscall.SIGHUP)

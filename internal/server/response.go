@@ -195,19 +195,19 @@ func validHeaderName(s string) bool {
 // with Content-Type application/openapi+json, unless the routine sets
 // another through response.headers.
 func (s *Server) rootSpec(w http.ResponseWriter, r *http.Request, sc *schema.Schema) error {
-	rt := sc.Routine(s.cfg.DBRootSpec)
+	rt := sc.Routine(s.conf().DBRootSpec)
 	if rt == nil {
 		return &query.Error{Status: 404, Code: "FBRST202",
-			Message: fmt.Sprintf("could not find the procedure or function %q (db-root-spec) in the schema cache", s.cfg.DBRootSpec)}
+			Message: fmt.Sprintf("could not find the procedure or function %q (db-root-spec) in the schema cache", s.conf().DBRootSpec)}
 	}
 	if len(rt.Out) == 0 {
 		return &query.Error{Status: 500, Code: "FBRST141",
-			Message: fmt.Sprintf("db-root-spec %q returns nothing", s.cfg.DBRootSpec),
+			Message: fmt.Sprintf("db-root-spec %q returns nothing", s.conf().DBRootSpec),
 			Hint:    "use a function, or a procedure with an output parameter"}
 	}
-	rc := &reqCtx{w: w, r: r, sc: sc, traceHeader: s.cfg.TraceHeader,
+	rc := &reqCtx{w: w, r: r, sc: sc, traceHeader: s.conf().TraceHeader,
 		respond: rt.SetsResponse || s.preRequestResponds(sc)}
-	if err := rc.prefer.txEnd(s.cfg.DBTxEnd); err != nil {
+	if err := rc.prefer.txEnd(s.conf().DBTxEnd); err != nil {
 		return err
 	}
 	if err := s.authenticate(rc); err != nil {

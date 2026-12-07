@@ -174,7 +174,7 @@ func filterParams(r *schema.Relation) []any {
 // what the caller's role may use (follow-privileges), everything in the
 // schema cache (ignore-privileges), or nothing (disabled).
 func (s *Server) serveOpenAPI(w http.ResponseWriter, r *http.Request, sc *schema.Schema) error {
-	mode := s.cfg.OpenAPIMode
+	mode := s.conf().OpenAPIMode
 	if mode == "" {
 		mode = "follow-privileges"
 	}
@@ -260,7 +260,7 @@ func (s *Server) openAPI(w http.ResponseWriter, r *http.Request, sc *schema.Sche
 	if _, err := negotiate(r, mimeOpenAPI, mimeJSON); err != nil {
 		return err
 	}
-	server := s.cfg.OpenAPIProxyURI
+	server := s.conf().OpenAPIProxyURI
 	if server == "" {
 		scheme := "http"
 		if r.TLS != nil {

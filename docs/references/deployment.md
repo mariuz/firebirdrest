@@ -67,7 +67,7 @@ Wants=network-online.target
 [Service]
 ExecStartPre=/usr/local/bin/firebirdrest -check /etc/firebirdrest/firebirdrest.conf
 ExecStart=/usr/local/bin/firebirdrest /etc/firebirdrest/firebirdrest.conf
-# SIGHUP reloads the TLS certificate and the schema cache; SIGUSR1 only the schema cache
+# SIGHUP reloads settings, the TLS certificate and the schema cache; SIGUSR1 only the schema cache
 ExecReload=/bin/sh -c 'kill -HUP $MAINPID'
 Restart=on-failure
 DynamicUser=yes

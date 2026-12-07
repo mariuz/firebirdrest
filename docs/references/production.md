@@ -86,6 +86,8 @@ firebirdrest -dump-config /etc/firebirdrest.conf    # every setting in use, secr
   reloads. ([Example alerts](observability.md#example-alerts))
 - [ ] **Logs kept**: `log-level = info` logs every request; `server-trace-header` ties them to the
   proxy's logs. Leave `log-query` off except when debugging. ([Logs](observability.md#logs))
+- [ ] **Setting changes**: edit the file, run `firebirdrest -check`, then `systemctl reload`; the
+  log lists what changed and what needs a restart. ([Reloading settings](configuration.md#reloading-settings))
 - [ ] **Schema reload after DDL**: deploy scripts run `POST_EVENT 'fbrest_reload'` or call
   `POST /reload`. ([Schema cache](schema-cache.md))
 - [ ] **Database backups** with `gbak` or `nbackup`, and a tested restore. FirebirdREST keeps no

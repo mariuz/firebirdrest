@@ -93,7 +93,7 @@ func (s *Server) rpc(rc *reqCtx, rt *schema.Routine) error {
 	}
 	switch rt.Kind {
 	case schema.Selectable:
-		n, err := s.buildRead(rc, rt.AsRelation(), p, s.cfg.DBMaxRows)
+		n, err := s.buildRead(rc, rt.AsRelation(), p, s.conf().DBMaxRows)
 		if err != nil {
 			return err
 		}

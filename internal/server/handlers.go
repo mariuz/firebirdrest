@@ -22,7 +22,7 @@ func (s *Server) params(rc *reqCtx, isArg func(string) bool) (*query.Params, err
 	if err != nil {
 		return nil, err
 	}
-	p.NoAggregates = !s.cfg.DBAggregates
+	p.NoAggregates = !s.conf().DBAggregates
 	return p, nil
 }
 
@@ -68,7 +68,7 @@ func contentRange(offset, n int, total int64) string {
 
 // readNode builds the read tree, failing on root-only parameters misuse.
 func (s *Server) readNode(rc *reqCtx, rel *schema.Relation, p *query.Params) (*query.ReadNode, error) {
-	return s.buildRead(rc, rel, p, s.cfg.DBMaxRows)
+	return s.buildRead(rc, rel, p, s.conf().DBMaxRows)
 }
 
 func (s *Server) read(rc *reqCtx, rel *schema.Relation) error {
@@ -505,7 +505,7 @@ func (s *Server) update(rc *reqCtx, rel *schema.Relation) error {
 	if err := query.PrepareLimitedWrite(n); err != nil {
 		return err
 	}
-	if s.cfg.DBSafeUpdates && len(n.Where) == 0 && n.Limit < 0 {
+	if s.conf().DBSafeUpdates && len(n.Where) == 0 && n.Limit < 0 {
 		return &query.Error{Status: 400, Code: "FBRST109",
 			Message: "PATCH without filters is not allowed", Hint: "add a filter such as ?id=eq.1 or a limit, or set db-safe-updates = false"}
 	}
@@ -653,7 +653,7 @@ func (s *Server) delete(rc *reqCtx, rel *schema.Relation) error {
 	if err := query.PrepareLimitedWrite(n); err != nil {
 		return err
 	}
-	if s.cfg.DBSafeUpdates && len(n.Where) == 0 && n.Limit < 0 {
+	if s.conf().DBSafeUpdates && len(n.Where) == 0 && n.Limit < 0 {
 		return &query.Error{Status: 400, Code: "FBRST109",
 			Message: "DELETE without filters is not allowed", Hint: "add a filter such as ?id=eq.1 or a limit, or set db-safe-updates = false"}
 	}
@@ -737,7 +737,7 @@ func (s *Server) count(rc *reqCtx, n *query.ReadNode) (int64, error) {
 			return est, err
 		}
 	case "estimated":
-		threshold := s.cfg.DBMaxRows
+		threshold := s.conf().DBMaxRows
 		if threshold <= 0 {
 			threshold = countThreshold
 		}

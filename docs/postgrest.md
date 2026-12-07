@@ -65,6 +65,7 @@ list below.
 | JWT keys from a URL | not built in | `jwt-jwks-url` fetches a provider's JWKS and follows key rotation |
 | JWT cache size | `jwt-cache-max-entries` | the same; entries also expire after 5 minutes and when the JWKS changes |
 | Schema reload | `NOTIFY pgrst` | `POST_EVENT 'fbrest_reload'` |
+| Configuration reload | `SIGUSR2` or `NOTIFY pgrst, 'reload config'`, also from in-database settings | `SIGHUP` re-reads the config file ([reloadable settings](references/configuration.md#reloading-settings)) |
 | Realtime | not built in (Supabase Realtime is a separate service) | `GET /events/<name>` streams `POST_EVENT`s as Server-Sent Events ([events](api/events.md)) |
 | Rate limits | not built in (a proxy's job) | `server-rate-limit`, `server-rate-limit-anon`, `server-max-concurrent` per client, `429` with `Retry-After` ([limits](references/security.md#rate-and-concurrency-limits)) |
 | Unfiltered `PATCH`/`DELETE` | allowed (unless pg-safeupdate) | refused unless `db-safe-updates = false` |

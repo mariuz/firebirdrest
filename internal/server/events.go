@@ -77,10 +77,10 @@ type eventSub struct {
 }
 
 func (s *Server) startEvents() {
-	if len(s.cfg.DBEvents) == 0 {
+	if len(s.conf().DBEvents) == 0 {
 		return
 	}
-	h := &eventHub{s: s, names: s.cfg.DBEvents, subs: map[*eventSub]struct{}{},
+	h := &eventHub{s: s, names: s.conf().DBEvents, subs: map[*eventSub]struct{}{},
 		epoch: strconv.FormatInt(time.Now().UnixNano(), 36),
 		done:  make(chan struct{}), stopped: make(chan struct{})}
 	s.events = h
@@ -93,7 +93,7 @@ func (h *eventHub) run() {
 	defer close(h.stopped)
 	lostBefore := false
 	for {
-		ev, err := firebirdsql.NewFBEvent(h.s.cfg.DBURI)
+		ev, err := firebirdsql.NewFBEvent(h.s.conf().DBURI)
 		var sub *firebirdsql.Subscription
 		if err == nil {
 			sub, err = ev.Subscribe(h.names, h.broadcast)
@@ -285,9 +285,9 @@ func (s *Server) streamEvents(rc *reqCtx, spec string) error {
 	if _, err := s.pool(rc.r.Context(), rc.role); err != nil {
 		return err
 	}
-	if len(s.cfg.DBEventsRoles) > 0 {
+	if len(s.conf().DBEventsRoles) > 0 {
 		allowed := false
-		for _, r := range s.cfg.DBEventsRoles {
+		for _, r := range s.conf().DBEventsRoles {
 			if strings.EqualFold(r, rc.role) {
 				allowed = true
 			}
@@ -299,7 +299,7 @@ func (s *Server) streamEvents(rc *reqCtx, spec string) error {
 			}
 			return &query.Error{Status: status, Code: "FBRST137",
 				Message: fmt.Sprintf("role %q may not listen for events", rc.role),
-				Hint:    "roles allowed by db-events-roles: " + strings.Join(s.cfg.DBEventsRoles, ", ")}
+				Hint:    "roles allowed by db-events-roles: " + strings.Join(s.conf().DBEventsRoles, ", ")}
 		}
 	}
 

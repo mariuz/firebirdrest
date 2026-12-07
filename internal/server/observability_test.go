@@ -52,7 +52,8 @@ func TestMetricsFormat(t *testing.T) {
 	m.request("GET", 200, 2*time.Second, "")
 	m.request("GET", 404, 1*time.Millisecond, "FBRST205")
 	m.request("BREW", 405, time.Millisecond, "FBRST117")
-	s := &Server{cfg: &config.Config{}, m: m, pools: map[string]*rolePool{}} // no pools, no catalog
+	s := &Server{m: m, pools: map[string]*rolePool{}} // no pools, no catalog
+	s.cfg.Store(&config.Config{})
 	out := metricsText(t, s)
 	for _, want := range []string{
 		`firebirdrest_requests_total{method="GET",status="200"} 2`,

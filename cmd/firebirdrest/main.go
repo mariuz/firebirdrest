@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // Prefer: timezone= works without a system time zone database
@@ -129,9 +130,24 @@ func main() {
 			log.Error("configuration reload failed, keeping the current settings", "err", err)
 			return
 		}
+		changed, restart, err := srv.Apply(c)
+		if err != nil {
+			log.Error("configuration reload failed, keeping the current settings", "err", err)
+			return
+		}
 		if l := logLevel(c.LogLevel); l != level.Level() {
 			level.Set(l)
-			log.Warn("log level changed", "log-level", c.LogLevel)
+		}
+		for _, w := range c.Warnings {
+			log.Warn(w)
+		}
+		if len(changed) > 0 {
+			log.Warn("settings reloaded", "changed", strings.Join(changed, ","))
+		} else {
+			log.Info("settings reloaded", "changed", "none")
+		}
+		if len(restart) > 0 {
+			log.Warn("changed settings need a restart; keeping their current values", "settings", strings.Join(restart, ","))
 		}
 	})
 

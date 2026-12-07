@@ -220,7 +220,7 @@ func (s *syncBuf) String() string {
 func TestLogQuery(t *testing.T) {
 	cfgFor := func(logQuery bool) (*httptest.Server, *syncBuf) {
 		ts := testServer(t) // for the URI and the skip
-		base := serverOf(t, ts).cfg
+		base := serverOf(t, ts).conf()
 		cfg := *base
 		cfg.LogQuery = logQuery
 		cfg.TraceHeader = "X-Request-Id"
@@ -262,7 +262,7 @@ func TestLogQuery(t *testing.T) {
 
 func TestDumpSchema(t *testing.T) {
 	ts := testServer(t)
-	cfg := *serverOf(t, ts).cfg
+	cfg := *serverOf(t, ts).conf()
 	out, err := DumpSchema(context.Background(), &cfg)
 	if err != nil {
 		t.Fatal(err)

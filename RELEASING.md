@@ -5,13 +5,23 @@
 1. In `CHANGELOG.md`, move the entries under `## [Unreleased]` to a new section
    `## [x.y.z] - YYYY-MM-DD` (with a one-line summary), and add the compare links at the bottom.
    This section becomes the release notes.
-2. Commit and push to `main`, and wait for CI.
-3. Run **Actions → Release → Run workflow** with the version (`x.y.z`, or `x.y.z-rc1` for a
-   pre-release). Alternatively push an annotated tag `vx.y.z`.
+2. Commit (`Prepare x.y.z`) and push to `main`. That's all: the **Release** workflow sees a
+   dated version in `CHANGELOG.md` that has no tag yet and releases it.
+
+The workflow starts on every push to `main` that changes `CHANGELOG.md`, and does nothing unless
+the newest `## [x.y.z] - YYYY-MM-DD` section is untagged; so fixing an older entry, or adding to
+`[Unreleased]`, releases nothing. Watch it with `gh run watch` or `gh run list -w Release`.
+Other ways to start it, for a version not at the top of the changelog or a pre-release
+(`x.y.z-rc1`):
+
+```sh
+gh workflow run release.yml -f version=0.13.1   # tags the head of main after the tests pass
+git tag -a v0.13.1 -m v0.13.1 && git push origin v0.13.1
+```
 
 The workflow runs the full test suite on Firebird 3, 4, 5 and 6, then:
 
-- tags the commit (when started from the Actions page);
+- tags the commit (unless started by a tag push);
 - builds the binaries for Linux, macOS, Windows and FreeBSD, and `.deb` and `.rpm` packages for
   Linux amd64 and arm64 (`packaging/` holds their systemd unit, configuration and scripts), and
   publishes the GitHub release with the CHANGELOG section as its notes (replacing any text of a

@@ -496,13 +496,13 @@ docker cp examples/bookstore.sql fb:/tmp/ && docker exec fb /opt/firebird/bin/is
 FBREST_TEST_DB_URI=authenticator:authenticator@localhost:3050/var/lib/firebird/data/test.fdb go test ./...
 ```
 
-Releases: add the changes to `CHANGELOG.md`, then either push a tag or open
-**Actions → Release → Run workflow** on GitHub and enter the version (the workflow creates the
-tag after the tests pass). The release workflow publishes binaries and checksums with
-GoReleaser and pushes the Docker image to GHCR:
+Releases: move the `[Unreleased]` entries of `CHANGELOG.md` under a dated `## [x.y.z] - date`
+heading and push to `main`; the release workflow tests, tags and publishes that version on its
+own (binaries and checksums with GoReleaser, the Docker image on GHCR). See
+[RELEASING.md](RELEASING.md) for the other ways to start it.
 
 ```sh
-git tag -a v0.13.0 -m "v0.13.0" && git push origin v0.13.0
+gh run watch $(gh run list -w Release -L 1 --json databaseId -q '.[0].databaseId')
 goreleaser release --snapshot --clean      # try the release build locally
 ```
 

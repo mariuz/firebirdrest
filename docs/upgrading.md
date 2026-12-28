@@ -24,7 +24,9 @@ Client code written against the documented API keeps working. If you use
 [firebirdrest-js](https://github.com/mariuz/firebirdrest-js), its suite skips features newer
 than the server, so a newer client works with an older server.
 
-## 0.13.1 → 0.13.2
+## 0.13.1 → 0.13.3
+
+(0.13.2 was never published.)
 
 No behaviour changes. The binaries and images are built with Go 1.27.5, which fixes Go
 vulnerabilities in the HTTP server, so upgrade soon. Building from source needs Go 1.27.5 or

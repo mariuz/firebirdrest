@@ -311,22 +311,22 @@ Or check one file with the GitHub CLI, which also shows the commit and workflow 
 (its build provenance):
 
 ```sh
-gh attestation verify firebirdrest_0.13.2_linux_amd64.tar.gz -R mariuz/firebirdrest
+gh attestation verify firebirdrest_0.13.3_linux_amd64.tar.gz -R mariuz/firebirdrest
 ```
 
 **Docker images.** The image is signed by digest, so the signature covers every tag:
 
 ```sh
-cosign verify ghcr.io/mariuz/firebirdrest:0.13.2 \
+cosign verify ghcr.io/mariuz/firebirdrest:0.13.3 \
   --certificate-identity-regexp '^https://github\.com/mariuz/firebirdrest/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-gh attestation verify oci://ghcr.io/mariuz/firebirdrest:0.13.2 -R mariuz/firebirdrest
+gh attestation verify oci://ghcr.io/mariuz/firebirdrest:0.13.3 -R mariuz/firebirdrest
 ```
 
 **What's inside.** Each archive has an SPDX bill of materials next to it
 (`firebirdrest_<version>_<os>_<arch>.tar.gz.sbom.json`), listing the Go version and every module
 in the binary. Images carry one too: `docker buildx imagetools inspect
-ghcr.io/mariuz/firebirdrest:0.13.2 --format '{{json .SBOM}}'`.
+ghcr.io/mariuz/firebirdrest:0.13.3 --format '{{json .SBOM}}'`.
 
 ## Known vulnerabilities
 

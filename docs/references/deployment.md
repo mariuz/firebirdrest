@@ -32,10 +32,10 @@ hardened systemd service that runs as a `firebirdrest` system user, and a config
 
 ```sh
 # Debian, Ubuntu
-curl -LO https://github.com/mariuz/firebirdrest/releases/download/v0.13.2/firebirdrest_0.13.2_amd64.deb
-sudo apt install ./firebirdrest_0.13.2_amd64.deb
+curl -LO https://github.com/mariuz/firebirdrest/releases/download/v0.13.3/firebirdrest_0.13.3_amd64.deb
+sudo apt install ./firebirdrest_0.13.3_amd64.deb
 # RHEL, Rocky, Alma, Fedora, openSUSE
-sudo dnf install https://github.com/mariuz/firebirdrest/releases/download/v0.13.2/firebirdrest-0.13.2.x86_64.rpm
+sudo dnf install https://github.com/mariuz/firebirdrest/releases/download/v0.13.3/firebirdrest-0.13.3.x86_64.rpm
 
 sudoedit /etc/firebirdrest/firebirdrest.conf        # db-uri, jwt-secret, ...
 sudo systemctl enable --now firebirdrest

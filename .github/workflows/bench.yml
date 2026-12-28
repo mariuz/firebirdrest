@@ -93,7 +93,7 @@ jobs:
             -summary "$GITHUB_STEP_SUMMARY" -json bench.json
       - name: Measurements and server logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bench
           path: |

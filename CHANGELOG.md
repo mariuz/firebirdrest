@@ -5,10 +5,16 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
-### Changed
+## [0.14.0] - 2026-12-28
+
+Updated JWT library and Firebird driver.
+
+### Behaviour changes to check before upgrading
 - A token with `"exp": 0` is now refused as expired; before, it was accepted as if it had no
   `exp`. (golang-jwt v5.4.0, which also refuses an `aud` claim of the wrong type with a clearer
   error; such tokens were already refused when `jwt-aud` is set.)
+
+### Changed
 - Updated the Firebird driver to nakagami/firebirdsql v0.9.26.
 
 ## [0.13.3] - 2026-12-28
@@ -523,7 +529,8 @@ First release. Supports Firebird 3, 4 and 5.
 - `admin-pprof` serves Go profiling endpoints on the admin port.
 - Release workflow can be started from GitHub (Actions, then Release, then Run workflow).
 
-[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.13.3...HEAD
+[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/mariuz/firebirdrest/compare/v0.13.3...v0.14.0
 [0.13.3]: https://github.com/mariuz/firebirdrest/compare/v0.13.1...v0.13.3
 [0.13.1]: https://github.com/mariuz/firebirdrest/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/mariuz/firebirdrest/compare/v0.12.0...v0.13.0

@@ -91,6 +91,18 @@ jobs:
           name: fuzz-failure
           path: internal/query/testdata/fuzz
 
+  vulncheck:
+    # known vulnerabilities in the dependencies and the Go release that the code
+    # actually calls; weekly too, since new ones are published all the time
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   docker:
     runs-on: ubuntu-latest
     steps:

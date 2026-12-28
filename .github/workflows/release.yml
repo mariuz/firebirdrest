@@ -23,6 +23,10 @@ on:
 permissions:
   contents: write
   packages: write
+  # keyless signing (cosign) and build provenance (GitHub attestations): the
+  # workflow's OIDC identity stands in for a signing key
+  id-token: write
+  attestations: write
 
 # one release at a time; a second push waits instead of racing for the tag
 concurrency:
@@ -125,6 +129,8 @@ jobs:
           else
             echo "args=release --clean --release-notes $RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
           fi
+      - uses: sigstore/cosign-installer@v4
+      - uses: anchore/sbom-action/download-syft@v0
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
@@ -135,6 +141,10 @@ jobs:
           # write access to mariuz/homebrew-tap and mariuz/scoop-bucket; without
           # it the Homebrew cask and Scoop manifest are not published
           TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+      # provenance for every file checksums.txt lists: gh attestation verify
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: dist/checksums.txt
 
   docker:
     needs: tag
@@ -167,7 +177,9 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.tag.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.tag.outputs.tag }}
             type=raw,value=latest,enable=${{ !contains(needs.tag.outputs.tag, '-') }}
-      - uses: docker/build-push-action@v7
+      - uses: sigstore/cosign-installer@v4
+      - id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -175,3 +187,19 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ needs.tag.outputs.tag }}
+          sbom: true
+          provenance: mode=max
+      # a keyless signature (cosign verify) and build provenance (gh attestation
+      # verify) for the image, by digest, so they cover every tag
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          DOCKERHUB: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY}@${DIGEST}"
+          if [ -n "$DOCKERHUB" ]; then cosign sign --yes "docker.io/${DOCKERHUB}/firebirdrest@${DIGEST}"; fi
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

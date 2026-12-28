@@ -289,6 +289,62 @@ Only the names in `db-events` are exposed, to the roles in `db-events-roles` (an
 role when unset). A listener learns that something happened, and reads what through the API with
 its own grants. See [realtime events](../api/events.md).
 
+## Verifying downloads
+
+Releases after 0.13.1 are signed. Nothing is signed with a key that could leak: the release
+workflow signs with its own GitHub identity through [Sigstore](https://www.sigstore.dev), and the
+signatures are recorded in Sigstore's public transparency log. A file or image that verifies was
+built by FirebirdREST's release workflow from the repository's code.
+
+**Binaries and packages.** `checksums.txt` lists every file of a release, and
+`checksums.txt.sigstore.json` is its signature. Check the signature, then the file against the
+list:
+
+```sh
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/mariuz/firebirdrest/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+```
+
+Or check one file with the GitHub CLI, which also shows the commit and workflow run it came from
+(its build provenance):
+
+```sh
+gh attestation verify firebirdrest_0.13.2_linux_amd64.tar.gz -R mariuz/firebirdrest
+```
+
+**Docker images.** The image is signed by digest, so the signature covers every tag:
+
+```sh
+cosign verify ghcr.io/mariuz/firebirdrest:0.13.2 \
+  --certificate-identity-regexp '^https://github\.com/mariuz/firebirdrest/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/mariuz/firebirdrest:0.13.2 -R mariuz/firebirdrest
+```
+
+**What's inside.** Each archive has an SPDX bill of materials next to it
+(`firebirdrest_<version>_<os>_<arch>.tar.gz.sbom.json`), listing the Go version and every module
+in the binary. Images carry one too: `docker buildx imagetools inspect
+ghcr.io/mariuz/firebirdrest:0.13.2 --format '{{json .SBOM}}'`.
+
+## Known vulnerabilities
+
+CI runs [govulncheck](https://go.dev/doc/security/vuln/) on every push and every week. It reports
+known vulnerabilities in the Go release and the modules that FirebirdREST's code actually calls,
+and a release can't be published while it reports one. Dependabot proposes updates of the Go
+modules, the GitHub Actions and the Docker base images weekly.
+
+To check a binary you run, against today's vulnerability database:
+
+```sh
+go run golang.org/x/vuln/cmd/govulncheck@latest -mode binary /usr/bin/firebirdrest
+```
+
+Report a vulnerability privately through the repository's
+[Security tab](https://github.com/mariuz/firebirdrest/security/advisories/new), not in a public
+issue.
+
 ## Other safeguards
 
 The URL grammar is fuzzed in CI: `FuzzReadSQL` turns arbitrary query strings into the SQL of every

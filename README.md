@@ -58,7 +58,10 @@ and file downloads, and runs a compatibility suite against this repository's exa
   ([details](https://mariuz.github.io/firebirdrest/references/deployment/#debian-ubuntu-rhel-fedora-packages)).
 - **Docker**: `docker run -p 3000:3000 -e FBREST_DB_URI=... ghcr.io/mariuz/firebirdrest:latest`
   (images for linux/amd64 and linux/arm64).
-- **Go**: `go install github.com/mariuz/firebirdrest/cmd/firebirdrest@latest`
+- **Go** 1.27.5 or newer: `go install github.com/mariuz/firebirdrest/cmd/firebirdrest@latest`
+
+Releases are signed with Sigstore and come with build provenance and SBOMs
+([how to verify](https://mariuz.github.io/firebirdrest/references/security/#verifying-downloads)).
 
 ```sh
 # example: Linux x86-64 (pick your version and platform from the releases page)

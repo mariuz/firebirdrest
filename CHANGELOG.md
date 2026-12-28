@@ -5,6 +5,20 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+### Security
+- Built with Go 1.27.5 (was 1.24.7), which fixes the Go standard library vulnerabilities that
+  `govulncheck` finds in earlier release binaries, among them HTTP server crashes and excessive
+  CPU use in `net/http` and certificate checks in `crypto/x509`. `golang.org/x/text` is updated
+  to v0.45.0. Building from source needs Go 1.27.5 or newer.
+
+### Added
+- Signed releases: `checksums.txt` and the Docker image are signed with cosign (keyless, through
+  Sigstore), every file and the image have GitHub build provenance (`gh attestation verify`), and
+  each archive and the image come with an SPDX SBOM
+  ([how to verify](https://mariuz.github.io/firebirdrest/references/security/#verifying-downloads)).
+- CI runs `govulncheck` on every push and weekly, and a release waits while it reports a known
+  vulnerability; Dependabot proposes module, action and base image updates weekly.
+
 ## [0.13.1] - 2026-12-28
 
 ### Fixed

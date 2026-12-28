@@ -1,6 +1,6 @@
 # Builds natively on the build machine and cross-compiles for the target
 # platform, so multi-arch images (docker buildx --platform ...) build quickly.
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

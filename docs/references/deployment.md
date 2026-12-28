@@ -18,7 +18,8 @@ docker run -d --name firebirdrest -p 3000:3000 -p 3001:3001 \
 ```
 
 Images are published for `linux/amd64` and `linux/arm64` with tags `latest`, `X.Y` and `X.Y.Z`.
-They are based on distroless and run as a non-root user.
+They are based on distroless, run as a non-root user and are signed
+([how to verify](security.md#verifying-downloads)).
 
 [`docker-compose.yml`](https://github.com/mariuz/firebirdrest/blob/main/docker-compose.yml) in the
 repository runs Firebird, FirebirdREST and Swagger UI together.
@@ -39,6 +40,8 @@ sudo dnf install https://github.com/mariuz/firebirdrest/releases/download/v0.13.
 sudoedit /etc/firebirdrest/firebirdrest.conf        # db-uri, jwt-secret, ...
 sudo systemctl enable --now firebirdrest
 ```
+
+To check a package before installing it, see [Verifying downloads](security.md#verifying-downloads).
 
 | Path | |
 |---|---|

@@ -27,7 +27,14 @@ The workflow runs the full test suite on Firebird 3, 4, 5 and 6, then:
   publishes the GitHub release with the CHANGELOG section as its notes (replacing any text of a
   release drafted on GitHub);
 - builds and pushes the multi-arch Docker image (`x.y.z`, `x.y`, and `latest` for non-pre-releases);
+- signs `checksums.txt` (which lists every file) and the image with cosign, keyless: the
+  workflow's GitHub identity, through Sigstore, so there is no signing key to keep; attests the
+  build provenance of every file and of the image (`gh attestation verify`); and attaches an SBOM
+  to each archive and to the image;
 - publishes the optional packages below, when they are set up.
+
+The tests include `govulncheck`: a release waits while it reports a known vulnerability in the Go
+release or a module the code calls. Update `go.mod` (the `go` line, or the module) and push.
 
 Don't create the release on GitHub's Releases page first: let the workflow create it.
 

@@ -95,5 +95,8 @@ firebirdrest -dump-config /etc/firebirdrest.conf    # every setting in use, secr
 - [ ] **Upgrades**: read the [upgrade notes](../upgrading.md), run `-check` with the new binary,
   roll one instance at a time. With `server-reuseport`, a restart refuses no connections.
   ([Zero-downtime restarts](deployment.md#zero-downtime-restarts))
+- [ ] **Verify what you install**: the signature on `checksums.txt`, or `cosign verify` for the
+  image, and keep up with releases: each fixes the Go vulnerabilities known by then.
+  ([Verifying downloads](security.md#verifying-downloads))
 - [ ] **Run as a service user**, not root: the packages' systemd unit and the Docker image do.
   ([systemd](deployment.md#systemd))

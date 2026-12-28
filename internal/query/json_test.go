@@ -15,7 +15,9 @@ func stdJSON(t *testing.T, v any) string {
 	if err := enc.Encode(v); err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSuffix(sb.String(), "\n")
+	// encoding/json writes invalid UTF-8 as \ufffd before Go 1.27 and as the
+	// character itself after; AppendJSON keeps the escape
+	return strings.ReplaceAll(strings.TrimSuffix(sb.String(), "\n"), "\ufffd", `\ufffd`)
 }
 
 func TestAppendJSONMatchesEncodingJSON(t *testing.T) {

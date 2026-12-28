@@ -23,7 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "github.com/nakagami/firebirdsql"
+	"github.com/nakagami/firebirdsql"
 
 	"github.com/mariuz/firebirdrest/internal/config"
 	"github.com/mariuz/firebirdrest/internal/query"
@@ -246,7 +246,7 @@ func (s *Server) readPool(ctx context.Context, role string) (*rolePool, error) {
 		return s.pool(ctx, role)
 	}
 	p, err := s.poolOn(ctx, role, true)
-	if err != nil && connectionLost(err) && ctx.Err() == nil {
+	if err != nil && replicaUnreachable(err) && ctx.Err() == nil {
 		s.replicaDown(err)
 		return s.pool(ctx, role)
 	}
@@ -685,7 +685,7 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	var tx *sql.Tx
 	if reuse {
 		rt, err = p.acquireRead(ctx, s.conf().DBPoolAcquireTimeout)
-		if err != nil && p.read && connectionLost(err) && ctx.Err() == nil {
+		if err != nil && p.read && replicaUnreachable(err) && ctx.Err() == nil {
 			// the replica went away: this read goes to the primary, the
 			// next ones try the replica again
 			s.replicaDown(err)
@@ -700,7 +700,7 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 	} else {
 		p.freeForWrite()
 		conn, err = acquire(ctx, p.db, s.conf().DBPoolAcquireTimeout)
-		if err != nil && p.read && connectionLost(err) && ctx.Err() == nil {
+		if err != nil && p.read && replicaUnreachable(err) && ctx.Err() == nil {
 			s.replicaDown(err)
 			if p, err = s.pool(ctx, rc.role); err == nil {
 				p.freeForWrite()
@@ -1113,3 +1113,14 @@ func (s *Server) Apply(cfg *config.Config) (changed, restart []string, err error
 
 // readKey marks a replica pool in Server.pools.
 const readKey = "@read"
+
+// replicaUnreachable reports an error that means the replica can't serve
+// reads right now: the network failed, or Firebird answered but can't open
+// the database (SQLSTATE class 08: a missing file, a shutdown database).
+func replicaUnreachable(err error) bool {
+	if connectionLost(err) {
+		return true
+	}
+	var fe *firebirdsql.FbError
+	return errors.As(err, &fe) && strings.HasPrefix(fe.SQLState, "08")
+}

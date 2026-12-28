@@ -51,16 +51,28 @@ func TestReadReplica(t *testing.T) {
 }
 
 func TestReadReplicaDown(t *testing.T) {
-	ts := testServerWith(t, func(c *config.Config) {
-		c.DBURIRead = "authenticator:authenticator@127.0.0.1:1/nowhere.fdb"
-	})
-	for range 2 {
-		r := do(t, ts, "GET", "/books?id=eq.1&select=title", "")
-		if r.status != 200 || strings.Contains(r.body, "Replica: ") {
-			t.Fatalf("read with the replica down: %d %s", r.status, r.body)
-		}
+	uri := os.Getenv("FBREST_TEST_DB_URI")
+	if uri == "" {
+		t.Skip("FBREST_TEST_DB_URI not set")
 	}
-	if m := metricsText(t, serverOf(t, ts)); !strings.Contains(m, "firebirdrest_db_replica_fallbacks_total 2") {
-		t.Errorf("fallbacks not counted:\n%s", m)
+	// the same server with a database that doesn't exist: Firebird answers,
+	// but can't open it (SQLSTATE 08001)
+	missing := uri[:strings.LastIndex(uri, "/")+1] + "no-such-replica.fdb"
+	for name, read := range map[string]string{
+		"nothing listening":   "authenticator:authenticator@127.0.0.1:1/nowhere.fdb",
+		"database not opened": missing,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := testServerWith(t, func(c *config.Config) { c.DBURIRead = read })
+			for range 2 {
+				r := do(t, ts, "GET", "/books?id=eq.1&select=title", "")
+				if r.status != 200 || strings.Contains(r.body, "Replica: ") {
+					t.Fatalf("read with the replica down: %d %s", r.status, r.body)
+				}
+			}
+			if m := metricsText(t, serverOf(t, ts)); !strings.Contains(m, "firebirdrest_db_replica_fallbacks_total 2") {
+				t.Errorf("fallbacks not counted:\n%s", m)
+			}
+		})
 	}
 }

@@ -62,7 +62,7 @@ and file downloads, and runs a compatibility suite against this repository's exa
 
 ```sh
 # example: Linux x86-64 (pick your version and platform from the releases page)
-curl -L https://github.com/mariuz/firebirdrest/releases/download/v0.13.0/firebirdrest_0.13.0_linux_amd64.tar.gz | tar xz
+curl -L https://github.com/mariuz/firebirdrest/releases/download/v0.13.1/firebirdrest_0.13.1_linux_amd64.tar.gz | tar xz
 ./firebirdrest --version
 ```
 

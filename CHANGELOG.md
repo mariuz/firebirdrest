@@ -5,6 +5,13 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-28
+
+### Fixed
+- Reads fall back to the primary also when the replica's Firebird server answers but can't open
+  the `db-uri-read` database (SQLSTATE class `08`: a missing file, a database shut down);
+  before, such reads failed with `503`.
+
 ## [0.13.0] - 2026-12-07
 
 ### Added
@@ -491,7 +498,8 @@ First release. Supports Firebird 3, 4 and 5.
 - `admin-pprof` serves Go profiling endpoints on the admin port.
 - Release workflow can be started from GitHub (Actions, then Release, then Run workflow).
 
-[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/mariuz/firebirdrest/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/mariuz/firebirdrest/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mariuz/firebirdrest/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mariuz/firebirdrest/compare/v0.10.0...v0.11.0

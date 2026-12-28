@@ -24,6 +24,11 @@ Client code written against the documented API keeps working. If you use
 [firebirdrest-js](https://github.com/mariuz/firebirdrest-js), its suite skips features newer
 than the server, so a newer client works with an older server.
 
+## 0.13.0 → 0.13.1
+
+No behaviour changes besides the fix: reads also fall back to the primary when the replica's
+server can't open the database.
+
 ## 0.12.0 → 0.13.0
 
 | Change | Affects | What to do |

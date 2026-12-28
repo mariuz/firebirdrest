@@ -31,10 +31,10 @@ hardened systemd service that runs as a `firebirdrest` system user, and a config
 
 ```sh
 # Debian, Ubuntu
-curl -LO https://github.com/mariuz/firebirdrest/releases/download/v0.13.0/firebirdrest_0.13.0_amd64.deb
-sudo apt install ./firebirdrest_0.13.0_amd64.deb
+curl -LO https://github.com/mariuz/firebirdrest/releases/download/v0.13.1/firebirdrest_0.13.1_amd64.deb
+sudo apt install ./firebirdrest_0.13.1_amd64.deb
 # RHEL, Rocky, Alma, Fedora, openSUSE
-sudo dnf install https://github.com/mariuz/firebirdrest/releases/download/v0.13.0/firebirdrest-0.13.0.x86_64.rpm
+sudo dnf install https://github.com/mariuz/firebirdrest/releases/download/v0.13.1/firebirdrest-0.13.1.x86_64.rpm
 
 sudoedit /etc/firebirdrest/firebirdrest.conf        # db-uri, jwt-secret, ...
 sudo systemctl enable --now firebirdrest
@@ -232,7 +232,8 @@ db-password-file = "/run/secrets/firebird_password"   # used for both unless db-
   schema cache, realtime events, `POST_EVENT` reloads and `/ready`.
 - Each role gets a pool on the replica too, so the replica sees up to roles × `db-pool`
   connections per instance.
-- If the replica can't be reached, reads go to the primary. The log says so at most once a minute,
+- If the replica can't be reached, or its Firebird server can't open the database (a missing
+  file, a database shut down for maintenance), reads go to the primary. The log says so at most once a minute,
   and `firebirdrest_db_replica_fallbacks_total` counts them; the next reads try the replica again.
 - Replication is asynchronous unless configured otherwise: a read right after a write may not see
   it yet. To show a client what it just wrote, return it from the write

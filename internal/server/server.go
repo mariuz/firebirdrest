@@ -47,8 +47,10 @@ type Server struct {
 	limits  atomic.Pointer[limiter] // nil unless a rate or concurrency limit is set
 	pruning sync.Once
 
-	replicaWarned atomic.Int64 // when a replica failure was last logged (Unix seconds)
-	tracer        *tracer      // nil unless otel-traces-endpoint is set
+	replicaWarned atomic.Int64             // when a replica failure was last logged (Unix seconds)
+	auditl        atomic.Pointer[auditLog] // nil unless audit-log is set
+	auditWarned   atomic.Int64             // when an audit write failure was last logged
+	tracer        *tracer                  // nil unless otel-traces-endpoint is set
 }
 
 // rolePool is the connection pool of one Firebird role plus its statement cache.
@@ -81,6 +83,13 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s.jwt.Store(jv)
+	al, err := openAuditLog(cfg.AuditLog)
+	if err != nil {
+		jv.close()
+		db.Close()
+		return nil, err
+	}
+	s.auditl.Store(al)
 	s.basep = s.newRolePool(db)
 	if err := s.Reload(ctx); err != nil {
 		db.Close()
@@ -139,6 +148,7 @@ func (s *Server) Close() {
 	}
 	s.tracer.close()
 	s.jwtv().close()
+	s.setAudit(nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range append(s.poolList(), s.basep) {
@@ -331,11 +341,23 @@ type reqCtx struct {
 	// respond: the request may reach an object that sets response.status or
 	// response.headers, which are then read after its statements
 	respond bool
+	// for the audit log: the rows a write changed (when wrote is set), and
+	// how its transaction ended
+	rows      int64
+	wrote     bool
+	txOutcome string
 }
+
+// changed records the rows a write changed, for the audit log.
+func (rc *reqCtx) changed(n int64) { rc.rows, rc.wrote = n, true }
 
 // ServeHTTP routes requests.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	var slot *auditSlot
+	if s.auditl.Load() != nil {
+		r, slot = withAuditSlot(r)
+	}
 	rw := &statusWriter{ResponseWriter: w, status: 200}
 	errCode := ""
 	// responses are data, never documents: stop browsers from sniffing a
@@ -380,13 +402,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sp.finish(time.Now())
 		}
 		attrs := []any{"method", r.Method, "path", r.URL.Path, "status", rw.status, "took", time.Since(start).Round(time.Microsecond)}
+		traceID := ""
 		if sp != nil {
-			attrs = append(attrs, "trace_id", hex.EncodeToString(sp.trace[:]))
+			traceID = hex.EncodeToString(sp.trace[:])
+			attrs = append(attrs, "trace_id", traceID)
 		}
 		if traceVal != "" {
 			attrs = append(attrs, strings.ToLower(s.conf().TraceHeader), traceVal)
 		}
 		s.log.Info("request", attrs...)
+		if slot != nil {
+			s.audit(r, slot, rw.status, errCode, start, traceID, traceVal)
+		}
 	}()
 	s.cors(rw, r)
 	if r.Method == http.MethodOptions {
@@ -500,6 +527,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 		r = r.WithContext(query.WithStripNulls(r.Context()))
 	}
 	rc := &reqCtx{w: w, r: r, sc: sc, prefer: parsePrefer(r.Header.Values("Prefer")), traceHeader: s.conf().TraceHeader}
+	if slot := auditSlotFrom(r.Context()); slot != nil {
+		slot.rc = rc
+	}
 	if s.conf().ServerTiming {
 		defer func() {
 			if err != nil { // a success adds it when the response is sent
@@ -798,12 +828,16 @@ func (s *Server) withTx(rc *reqCtx, ro bool, fn func() error) error {
 		p.releaseRead(rt, err != nil && (connectionLost(err) || rc.respond))
 	} else if err != nil {
 		tx.Rollback()
+		rc.txOutcome = "rollback"
 	} else if rc.prefer.tx == "rollback" || rc.plan != nil {
 		// a plan request runs the statements (a write included) only to
 		// learn them: never committed
 		err = tx.Rollback()
+		rc.txOutcome = "rollback"
+	} else if err = tx.Commit(); err == nil {
+		rc.txOutcome = "commit"
 	} else {
-		err = tx.Commit()
+		rc.txOutcome = "rollback"
 	}
 	rc.timing.tx = time.Since(rc.timing.txStart)
 	if tsp != nil {
@@ -1097,6 +1131,11 @@ func (s *Server) Apply(cfg *config.Config) (changed, restart []string, err error
 	next, changed, restart := s.conf().Reloaded(cfg)
 	jv, err := newJWTVerifier(next, s.log, s.m)
 	if err != nil {
+		return nil, nil, err
+	}
+	// reopened on every reload, changed or not: logrotate may have moved it
+	if err := s.applyAudit(next.AuditLog); err != nil {
+		jv.close()
 		return nil, nil, err
 	}
 	old := s.jwt.Swap(jv)

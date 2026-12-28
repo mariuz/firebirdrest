@@ -1,0 +1,13 @@
+# Installed by the firebirdrest .deb and .rpm packages: rotates audit-log files
+# in /var/log/firebirdrest. The reload makes FirebirdREST reopen them.
+/var/log/firebirdrest/*.log {
+    weekly
+    rotate 52
+    compress
+    delaycompress
+    missingok
+    notifempty
+    postrotate
+        systemctl reload firebirdrest >/dev/null 2>&1 || true
+    endscript
+}

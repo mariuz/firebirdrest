@@ -116,6 +116,9 @@ Don't add `role=` yourself: FirebirdREST sets the role per request.
 | `admin-server-token` | `FBREST_ADMIN_SERVER_TOKEN` | none | bearer token required by `/reload`, `/metrics` and `/debug/pprof/`; at least 16 characters, or `@/path/to/file` |
 | `admin-pprof` | `FBREST_ADMIN_PPROF` | `false` | serve Go profiling at `/debug/pprof/` on the admin port |
 | `log-level` | `FBREST_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; `info` logs every request
+| `audit-log` | `FBREST_AUDIT_LOG` | none | write a JSON line for each write and each refused request to this file, or to `stdout` or `stderr` ([audit log](security.md#audit-log)) |
+| `audit-log-reads` | `FBREST_AUDIT_LOG_READS` | `false` | also record reads (`GET`, `HEAD`) |
+| `audit-log-claims` | `FBREST_AUDIT_LOG_CLAIMS` | `sub` | token claims each record carries, comma separated |
 | `log-query` | `FBREST_LOG_QUERY` | `false` | `true` logs the SQL text of every statement, without its parameter values ([logs](observability.md#logs)); `all` and `disabled`, the older values, still work |
 
 The admin server listens on `127.0.0.1` by default, so only the same machine reaches it. To reach
@@ -182,7 +185,8 @@ applies these settings without a restart, for the requests that start afterwards
   `openapi-server-proxy-uri`
 - headers: `server-cors-allowed-origins`, `server-timing-enabled`, `server-trace-header`,
   `server-etag`, `client-error-verbosity`
-- logs: `log-level`, `log-query`
+- logs: `log-level`, `log-query`, `audit-log`, `audit-log-reads`, `audit-log-claims` (the audit
+  log file is reopened on every reload, so logrotate can move it)
 - the TLS certificate and key files, and the schema cache
 
 The log lists what changed (`settings reloaded changed=db-max-rows,jwt-secret`). Other changed

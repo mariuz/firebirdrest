@@ -5,6 +5,14 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+### Added
+- An audit log: `audit-log` writes one JSON line per write and per request refused with `401` or
+  `403`, with the role, chosen token claims (`audit-log-claims`), client address, rows changed,
+  whether the transaction committed, and the trace IDs; `audit-log-reads` adds reads. The file is
+  reopened on `SIGHUP`, so logrotate can move it; the packages rotate `/var/log/firebirdrest/*.log`
+  weekly, and the service may write there. `firebirdrest_audit_write_errors_total` counts failed
+  writes ([audit log](https://mariuz.github.io/firebirdrest/references/security/#audit-log)).
+
 ## [0.14.0] - 2026-12-28
 
 Updated JWT library and Firebird driver.

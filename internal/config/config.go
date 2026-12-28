@@ -119,6 +119,12 @@ type Config struct {
 	OpenAPIProxyURI    string
 	OpenAPIMode        string // follow-privileges, ignore-privileges or disabled
 	LogLevel           string
+	// AuditLog is where audit records go: a file path, "stdout" or "stderr"
+	// ("" = no audit log). AuditLogReads adds reads; AuditLogClaims are the
+	// token claims each record carries.
+	AuditLog       string
+	AuditLogReads  bool
+	AuditLogClaims []string
 	// Warnings are deprecation notices and advice found while loading; the
 	// server logs them at startup and -check prints them.
 	Warnings []string
@@ -195,6 +201,9 @@ var keys = map[string]string{
 	"openapi-server-proxy-uri":      "FBREST_OPENAPI_SERVER_PROXY_URI",
 	"openapi-mode":                  "FBREST_OPENAPI_MODE",
 	"log-level":                     "FBREST_LOG_LEVEL",
+	"audit-log":                     "FBREST_AUDIT_LOG",
+	"audit-log-reads":               "FBREST_AUDIT_LOG_READS",
+	"audit-log-claims":              "FBREST_AUDIT_LOG_CLAIMS",
 	"log-query":                     "FBREST_LOG_QUERY",
 	"db-pool-acquisition-timeout":   "FBREST_DB_POOL_ACQUISITION_TIMEOUT",
 	"db-pool-max-lifetime":          "FBREST_DB_POOL_MAX_LIFETIME",
@@ -501,6 +510,13 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("db-pool-acquisition-timeout, db-pool-max-lifetime and db-pool-max-idletime must not be negative")
 	}
 	c.ETag = getBool("FBREST_SERVER_ETAG", true)
+	c.AuditLog = strings.TrimSpace(get("FBREST_AUDIT_LOG", ""))
+	c.AuditLogReads = getBool("FBREST_AUDIT_LOG_READS", false)
+	for _, k := range strings.Split(get("FBREST_AUDIT_LOG_CLAIMS", "sub"), ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			c.AuditLogClaims = append(c.AuditLogClaims, k)
+		}
+	}
 	st := strings.TrimSpace(get("FBREST_DB_STATEMENT_TIMEOUT", "0"))
 	if c.DBStatementTimeout, err = parseSeconds(st); err != nil {
 		return nil, fmt.Errorf("db-statement-timeout: %w", err)

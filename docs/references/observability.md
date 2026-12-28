@@ -107,6 +107,12 @@ Only with a rate or concurrency limit set ([limits](security.md#rate-and-concurr
 | `firebirdrest_rate_limited_total{limit}` | counter | requests refused with `429`, by `limit` (`rate`, `concurrency`) |
 | `firebirdrest_rate_limit_clients` | gauge | clients the limiter tracks (seen in the last five minutes) |
 
+### Audit log
+
+| Metric | Type | |
+|---|---|---|
+| `firebirdrest_audit_write_errors_total` | counter | records that could not be written to `audit-log` ([audit log](security.md#audit-log)) |
+
 ### Process
 
 | Metric | Type | |

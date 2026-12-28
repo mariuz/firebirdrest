@@ -34,6 +34,7 @@ type metrics struct {
 
 	jwtCacheHits   atomic.Uint64
 	jwtCacheMisses atomic.Uint64
+	auditErrors    atomic.Uint64
 	jwksFetches    atomic.Uint64
 	jwksErrors     atomic.Uint64
 
@@ -262,6 +263,8 @@ func (s *Server) writeMetrics(out io.Writer) {
 		head("firebirdrest_db_replica_fallbacks_total", "counter", "Reads sent to db-uri because db-uri-read could not be reached.")
 		fmt.Fprintf(&b, "firebirdrest_db_replica_fallbacks_total %d\n", m.replicaFallbacks.Load())
 	}
+	head("firebirdrest_audit_write_errors_total", "counter", "Audit records that could not be written to audit-log.")
+	fmt.Fprintf(&b, "firebirdrest_audit_write_errors_total %d\n", m.auditErrors.Load())
 
 	// schema cache
 	head("firebirdrest_schema_reloads_total", "counter", "Schema cache loads, including the first one.")

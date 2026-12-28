@@ -289,6 +289,72 @@ Only the names in `db-events` are exposed, to the roles in `db-events-roles` (an
 role when unset). A listener learns that something happened, and reads what through the API with
 its own grants. See [realtime events](../api/events.md).
 
+## Audit log
+
+`audit-log` records who changed what: one JSON line per request that writes (`POST`, `PUT`,
+`PATCH`, `DELETE`, including calls of procedures and functions by `POST`), and per request
+refused with `401` or `403`, whatever its method. `audit-log-reads = true` adds reads.
+
+```toml
+audit-log = "/var/log/firebirdrest/audit.log"   # or "stdout", "stderr"
+audit-log-claims = "sub,email"                    # token claims to record (default: sub)
+```
+
+```json
+{"time":"2026-12-29T10:15:02.48Z","event":"write","method":"PATCH","path":"/orders","query":"id=eq.17","status":204,"role":"web_user","claims":{"sub":"u-42","email":"ana@example.com"},"client_ip":"203.0.113.9","rows":1,"tx":"commit","took_ms":3.2,"trace_header":"4f1c2a"}
+```
+
+| Field | |
+|---|---|
+| `time` | when the request arrived, UTC |
+| `event` | `write`, `read`, or `denied` (`401`, `403`) |
+| `method`, `path`, `query` | the request line; the query string holds the filters of a `PATCH` or `DELETE` |
+| `status`, `error` | the response status, and the [error code](../api/formats-errors.md) of a failed request |
+| `role`, `anonymous`, `claims` | the Firebird role, `true` for a request without a token, and the `audit-log-claims` of the token |
+| `client_ip` | the client's address, from `server-client-ip-header` behind a proxy |
+| `rows` | rows a table write changed (inserted, updated or deleted); absent for procedure calls |
+| `tx` | `commit` or `rollback`: a write with `Prefer: tx=rollback`, or one that failed, changed nothing |
+| `took_ms`, `trace_id`, `trace_header` | duration, the trace ID with [tracing](observability.md#traces) on, and the `server-trace-header` value |
+
+Request bodies are not recorded: they may hold personal data, and a write's effect is better
+recorded where it happens. To keep the old and new values, add triggers that copy them into a
+table, with the caller from the [request context](#request-context-in-psql):
+
+```sql
+CREATE TABLE audit_trail (
+  changed_at TIMESTAMP DEFAULT LOCALTIMESTAMP,
+  changed_by VARCHAR(255),
+  table_name VARCHAR(63),
+  operation  CHAR(1),
+  old_json   BLOB SUB_TYPE TEXT,
+  new_json   BLOB SUB_TYPE TEXT
+);
+
+SET TERM ^;
+CREATE TRIGGER orders_audit FOR orders AFTER INSERT OR UPDATE OR DELETE AS
+BEGIN
+  INSERT INTO audit_trail (changed_by, table_name, operation, old_json, new_json) VALUES (
+    RDB$GET_CONTEXT('USER_TRANSACTION', 'request.jwt.claim.sub'), 'ORDERS',
+    IIF(INSERTING, 'I', IIF(UPDATING, 'U', 'D')),
+    IIF(INSERTING, NULL, '{"id":' || OLD.id || ',"status":"' || OLD.status || '"}'),
+    IIF(DELETING, NULL, '{"id":' || NEW.id || ',"status":"' || NEW.status || '"}'));
+END^
+SET TERM ;^
+
+-- the trigger needs the privilege itself; the API roles get none on audit_trail
+GRANT INSERT ON audit_trail TO TRIGGER orders_audit;
+```
+
+The trigger runs in the request's transaction, so its row is kept exactly when the change is.
+Grant nothing on `audit_trail` to the API roles, so they can't read or alter it.
+
+The file is opened for appending, created with mode `0640` if missing, and reopened on every
+`SIGHUP`. Each record is written whole, so lines never mix. If the file can't be opened at start,
+FirebirdREST doesn't start; if a reload can't reopen it, the reload is refused and the old file
+stays in use. A write that fails is counted in `firebirdrest_audit_write_errors_total` and
+logged at most once a minute; the request itself is not affected. The `.deb` and `.rpm` packages
+let the service write to `/var/log/firebirdrest/` and rotate `*.log` files there weekly.
+
 ## Verifying downloads
 
 Releases after 0.13.1 are signed. Nothing is signed with a key that could leak: the release

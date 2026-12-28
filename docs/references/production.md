@@ -86,6 +86,9 @@ firebirdrest -dump-config /etc/firebirdrest.conf    # every setting in use, secr
   reloads. ([Example alerts](observability.md#example-alerts))
 - [ ] **Logs kept**: `log-level = info` logs every request; `server-trace-header` ties them to the
   proxy's logs. Leave `log-query` off except when debugging. ([Logs](observability.md#logs))
+- [ ] **An audit log**, if you need to know who changed what: `audit-log` records every write
+  and refusal with the role, token claims and client address; triggers can keep the values.
+  Alert on `firebirdrest_audit_write_errors_total`. ([Audit log](security.md#audit-log))
 - [ ] **Setting changes**: edit the file, run `firebirdrest -check`, then `systemctl reload`; the
   log lists what changed and what needs a restart. ([Reloading settings](configuration.md#reloading-settings))
 - [ ] **Schema reload after DDL**: deploy scripts run `POST_EVENT 'fbrest_reload'` or call

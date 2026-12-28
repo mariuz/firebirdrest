@@ -45,6 +45,9 @@ var reloadable = map[string]func(dst, src *Config){
 	"openapi-mode":                func(d, s *Config) { d.OpenAPIMode = s.OpenAPIMode },
 	"log-level":                   func(d, s *Config) { d.LogLevel = s.LogLevel },
 	"log-query":                   func(d, s *Config) { d.LogQuery = s.LogQuery },
+	"audit-log":                   func(d, s *Config) { d.AuditLog = s.AuditLog }, // reopened on SIGHUP
+	"audit-log-reads":             func(d, s *Config) { d.AuditLogReads = s.AuditLogReads },
+	"audit-log-claims":            func(d, s *Config) { d.AuditLogClaims = s.AuditLogClaims },
 	"server-tls-cert":             func(d, s *Config) {}, // the files are read again on SIGHUP
 	"server-tls-key":              func(d, s *Config) {},
 }

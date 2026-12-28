@@ -306,6 +306,7 @@ func (s *Server) insert(rc *reqCtx, rel *schema.Relation) error {
 		if err != nil {
 			return err
 		}
+		rc.changed(n)
 		if rc.prefer.count != "" {
 			rc.w.Header().Set("Content-Range", "*/"+strconv.FormatInt(n, 10))
 		}
@@ -363,6 +364,7 @@ func (s *Server) insert(rc *reqCtx, rel *schema.Relation) error {
 		}
 		h.Set("Location", "/"+rel.Name+"?"+strings.Join(loc, "&"))
 	}
+	rc.changed(int64(len(keys)))
 	if rc.prefer.count != "" {
 		h.Set("Content-Range", "*/"+strconv.Itoa(len(keys)))
 	}
@@ -541,6 +543,7 @@ func (s *Server) update(rc *reqCtx, rel *schema.Relation) error {
 		}
 		affected = int(a)
 	}
+	rc.changed(int64(affected))
 	if rc.prefer.count != "" {
 		rc.w.Header().Set("Content-Range", contentRange(0, affected, int64(affected)))
 	}
@@ -630,6 +633,7 @@ func (s *Server) put(rc *reqCtx, rel *schema.Relation) error {
 	if _, err := rc.tx.ExecContext(rc.r.Context(), b.String(), b.Args...); err != nil {
 		return err
 	}
+	rc.changed(1)
 	if rc.prefer.ret != "representation" {
 		writeBody(rc, http.StatusNoContent, "", nil)
 		return nil
@@ -681,6 +685,7 @@ func (s *Server) delete(rc *reqCtx, rel *schema.Relation) error {
 			return err
 		}
 	}
+	rc.changed(affected)
 	if rc.prefer.count != "" {
 		rc.w.Header().Set("Content-Range", contentRange(0, int(affected), affected))
 	}

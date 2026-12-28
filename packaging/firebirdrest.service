@@ -13,12 +13,16 @@ User=firebirdrest
 Group=firebirdrest
 ExecStartPre=/usr/bin/firebirdrest -check /etc/firebirdrest/firebirdrest.conf
 ExecStart=/usr/bin/firebirdrest /etc/firebirdrest/firebirdrest.conf
-# SIGHUP reloads the TLS certificate and the schema cache
+# SIGHUP reloads settings, the TLS certificate and the schema cache, and
+# reopens audit-log
 ExecReload=/bin/sh -c 'kill -HUP $MAINPID'
 Restart=on-failure
 RestartSec=2s
 NoNewPrivileges=yes
 ProtectSystem=strict
+# /var/log/firebirdrest, writable by the service, for audit-log
+LogsDirectory=firebirdrest
+LogsDirectoryMode=0750
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

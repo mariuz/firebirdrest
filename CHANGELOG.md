@@ -5,6 +5,12 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+### Changed
+- A token with `"exp": 0` is now refused as expired; before, it was accepted as if it had no
+  `exp`. (golang-jwt v5.4.0, which also refuses an `aud` claim of the wrong type with a clearer
+  error; such tokens were already refused when `jwt-aud` is set.)
+- Updated the Firebird driver to nakagami/firebirdsql v0.9.26.
+
 ## [0.13.3] - 2026-12-28
 
 A security update, and the first signed release. (0.13.2 was tagged but never published: its

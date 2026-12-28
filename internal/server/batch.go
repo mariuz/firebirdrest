@@ -198,7 +198,7 @@ func batchValue(c *schema.Column, v any) (driver.Value, bool) {
 		}
 		return nil, false
 	case schema.TSmallint, schema.TInteger, schema.TBigint:
-		return scaledInt(v, c.Scale)
+		return scaledNumeric(v, c.Scale)
 	case schema.TDate, schema.TTime, schema.TTimestamp:
 		s, ok := v.(string)
 		if !ok {
@@ -214,10 +214,12 @@ func batchValue(c *schema.Column, v any) (driver.Value, bool) {
 	return nil, false
 }
 
-// scaledInt returns the integer the engine stores for a NUMERIC/DECIMAL
-// value with the column's scale: 9.99 with scale -2 is 999. A value with
-// more decimals than the scale is refused rather than rounded.
-func scaledInt(v any, scale int) (driver.Value, bool) {
+// scaledNumeric checks a NUMERIC/DECIMAL value against the column's scale and
+// returns it as decimal text, which the driver's batch encoder scales to the
+// integer the engine stores (9.99 with scale -2 is 999). A value with more
+// decimals than the scale, or out of the BIGINT range once scaled, is refused
+// rather than rounded: the block path reports the error.
+func scaledNumeric(v any, scale int) (driver.Value, bool) {
 	var s string
 	switch x := v.(type) {
 	case int64:
@@ -235,7 +237,10 @@ func scaledInt(v any, scale int) (driver.Value, bool) {
 	default:
 		return nil, false
 	}
-	neg := strings.HasPrefix(s, "-")
+	sign := ""
+	if strings.HasPrefix(s, "-") {
+		sign = "-"
+	}
 	s = strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")
 	whole, frac, _ := strings.Cut(s, ".")
 	if whole == "" {
@@ -246,14 +251,13 @@ func scaledInt(v any, scale int) (driver.Value, bool) {
 		return nil, false
 	}
 	digits := whole + frac + strings.Repeat("0", decimals-len(frac))
-	n, err := strconv.ParseInt(digits, 10, 64)
-	if err != nil {
+	if _, err := strconv.ParseInt(sign+digits, 10, 64); err != nil {
 		return nil, false
 	}
-	if neg {
-		n = -n
+	if frac == "" {
+		return sign + whole, true
 	}
-	return n, true
+	return sign + whole + "." + frac, true
 }
 
 // shapeKey groups rows that share a statement: the same columns in order.

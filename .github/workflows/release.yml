@@ -129,7 +129,7 @@ jobs:
           else
             echo "args=release --clean --release-notes $RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
           fi
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4 # no major-version tag
       - uses: anchore/sbom-action/download-syft@v0
       - uses: goreleaser/goreleaser-action@v7
         with:
@@ -177,7 +177,7 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.tag.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.tag.outputs.tag }}
             type=raw,value=latest,enable=${{ !contains(needs.tag.outputs.tag, '-') }}
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4 # no major-version tag
       - id: build
         uses: docker/build-push-action@v7
         with:

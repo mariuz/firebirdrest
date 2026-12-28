@@ -3,8 +3,8 @@ module github.com/mariuz/firebirdrest
 go 1.27.5
 
 require (
-	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/nakagami/firebirdsql v0.9.22
+	github.com/golang-jwt/jwt/v5 v5.4.0
+	github.com/nakagami/firebirdsql v0.9.26
 )
 
 require (

@@ -5,6 +5,10 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-28
+
+A security update, and the first signed release.
+
 ### Security
 - Built with Go 1.27.5 (was 1.24.7), which fixes the Go standard library vulnerabilities that
   `govulncheck` finds in earlier release binaries, among them HTTP server crashes and excessive
@@ -512,7 +516,8 @@ First release. Supports Firebird 3, 4 and 5.
 - `admin-pprof` serves Go profiling endpoints on the admin port.
 - Release workflow can be started from GitHub (Actions, then Release, then Run workflow).
 
-[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.13.2...HEAD
+[0.13.2]: https://github.com/mariuz/firebirdrest/compare/v0.13.1...v0.13.2
 [0.13.1]: https://github.com/mariuz/firebirdrest/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/mariuz/firebirdrest/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mariuz/firebirdrest/compare/v0.11.0...v0.12.0

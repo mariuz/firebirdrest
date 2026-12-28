@@ -59,7 +59,7 @@ $ curl 'http://localhost:3000/books?select=title,price,authors(name)&price=lt.10
     [releases page](https://github.com/mariuz/firebirdrest/releases), for example:
 
     ```sh
-    curl -L https://github.com/mariuz/firebirdrest/releases/download/v0.13.1/firebirdrest_0.13.1_linux_amd64.tar.gz | tar xz
+    curl -L https://github.com/mariuz/firebirdrest/releases/download/v0.13.2/firebirdrest_0.13.2_linux_amd64.tar.gz | tar xz
     ./firebirdrest --version
     ```
 

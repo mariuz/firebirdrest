@@ -24,6 +24,13 @@ Client code written against the documented API keeps working. If you use
 [firebirdrest-js](https://github.com/mariuz/firebirdrest-js), its suite skips features newer
 than the server, so a newer client works with an older server.
 
+## 0.14.0 → 0.15.0
+
+No behaviour changes; the [audit log](references/security.md#audit-log) is off unless `audit-log`
+is set. The packages' systemd unit now has `LogsDirectory=firebirdrest`, so systemd creates
+`/var/log/firebirdrest/` for the service, and `/etc/logrotate.d/firebirdrest` rotates `*.log` files
+there weekly, with a `systemctl reload` that also reloads the schema cache.
+
 ## 0.13.3 → 0.14.0
 
 - A token with `"exp": 0` is refused as expired (`401`); before, it was accepted as if it had no

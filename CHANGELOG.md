@@ -5,6 +5,10 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-29
+
+An audit log.
+
 ### Added
 - An audit log: `audit-log` writes one JSON line per write and per request refused with `401` or
   `403`, with the role, chosen token claims (`audit-log-claims`), client address, rows changed,
@@ -537,7 +541,8 @@ First release. Supports Firebird 3, 4 and 5.
 - `admin-pprof` serves Go profiling endpoints on the admin port.
 - Release workflow can be started from GitHub (Actions, then Release, then Run workflow).
 
-[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/mariuz/firebirdrest/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/mariuz/firebirdrest/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mariuz/firebirdrest/compare/v0.13.3...v0.14.0
 [0.13.3]: https://github.com/mariuz/firebirdrest/compare/v0.13.1...v0.13.3
 [0.13.1]: https://github.com/mariuz/firebirdrest/compare/v0.13.0...v0.13.1

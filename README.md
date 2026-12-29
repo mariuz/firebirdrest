@@ -66,7 +66,7 @@ Releases are signed with Sigstore and come with build provenance and SBOMs
 
 ```sh
 # example: Linux x86-64 (pick your version and platform from the releases page)
-curl -L https://github.com/mariuz/firebirdrest/releases/download/v0.15.0/firebirdrest_0.15.0_linux_amd64.tar.gz | tar xz
+curl -L https://github.com/mariuz/firebirdrest/releases/download/v0.16.0/firebirdrest_0.16.0_linux_amd64.tar.gz | tar xz
 ./firebirdrest --version
 ```
 

@@ -24,6 +24,14 @@ Client code written against the documented API keeps working. If you use
 [firebirdrest-js](https://github.com/mariuz/firebirdrest-js), its suite skips features newer
 than the server, so a newer client works with an older server.
 
+## 0.15.0 → 0.16.0
+
+No behaviour changes for a single database. [Several databases](references/databases.md) are
+served only when the config file has `[name]` sections, or when an `FBREST_<NAME>__<SETTING>`
+variable (two underscores) names a setting, such as `FBREST_SALES__DB_URI`. Before 0.16.0 such
+variables were ignored; if your environment has one left over, `-check` lists the databases it
+would serve.
+
 ## 0.14.0 → 0.15.0
 
 No behaviour changes; the [audit log](references/security.md#audit-log) is off unless `audit-log`

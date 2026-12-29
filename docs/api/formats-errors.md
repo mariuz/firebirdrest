@@ -212,6 +212,8 @@ a log of response headers shows the error without reading the body.
 | `FBRST139` | `response.headers` set by SQL isn't a JSON array of objects with string values (`500`) |
 | `FBRST140` | `response.status` set by SQL isn't a status code from 200 to 599 (`500`) |
 | `FBRST141` | the `db-root-spec` routine has no output (`500`) |
+| `FBRST142` | no database of that name, with [several databases](../references/databases.md) (`404`) |
+| `FBRST143` | the database isn't connected yet (`503`, with `Retry-After`) |
 | `FBRST133` | a raw request body (`text/plain`, `application/octet-stream`...) sent to a routine that doesn't have exactly one parameter |
 | `FBRST132` | a query plan was asked for a method without statements (`OPTIONS`) |
 | `FBRST200` | no relationship between the tables |

@@ -5,6 +5,21 @@ All notable changes to FirebirdREST are listed here. The project follows
 
 ## [Unreleased]
 
+Multiple databases.
+
+### Added
+
+- **Several databases in one process**: `[name]` sections in the config file, each served under
+  `/<name>/` with its own pools, schema cache and settings; shared settings go before the first
+  section. `FBREST_<NAME>__<SETTING>` sets one database's setting, and can define a database
+  without a file. `GET /` lists the databases; an unknown one answers `404` (`FBRST142`), one
+  not connected yet `503` (`FBRST143`) while it is retried in the background, without holding
+  up the others.
+- Admin `/ready/<name>` and `POST /reload/<name>`; `/ready` checks every database.
+- Metrics of every database with a `db` label, and `firebirdrest_database_up`. Request logs,
+  audit records (`db`) and traces (`firebirdrest.database`) name the database.
+- `-check`, `-dump-config` and `-dump-schema` handle several databases.
+
 ## [0.15.0] - 2026-12-29
 
 An audit log.

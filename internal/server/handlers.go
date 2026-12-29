@@ -362,7 +362,7 @@ func (s *Server) insert(rc *reqCtx, rel *schema.Relation) error {
 		for i, pk := range rel.PrimaryKey {
 			loc = append(loc, url.QueryEscape(schema.APIName(pk))+"=eq."+url.QueryEscape(fmt.Sprint(query.Output(keys[0][i], rel.Column(pk)))))
 		}
-		h.Set("Location", "/"+rel.Name+"?"+strings.Join(loc, "&"))
+		h.Set("Location", s.conf().BasePath+"/"+rel.Name+"?"+strings.Join(loc, "&"))
 	}
 	rc.changed(int64(len(keys)))
 	if rc.prefer.count != "" {

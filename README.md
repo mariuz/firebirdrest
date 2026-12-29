@@ -28,6 +28,7 @@ $ curl 'http://localhost:3000/books?select=title,price,authors(name)&price=lt.10
 - **Stored procedures and PSQL functions** over `/rpc/…`, including routines in **packages** (`/rpc/pkg.name`)
 - **Security through Firebird roles**: JWT `role` claim → Firebird `ROLE`; claims readable from PSQL with `RDB$GET_CONTEXT`
 - **OpenAPI 3** document at `/`
+- **Multiple databases** from one process, each under its own path (`/sales/...`, `/hr/...`) with its own settings
 - **Monitoring**: Prometheus metrics on the admin port and an optional `Server-Timing` header
 - **Schema cache reload** on `POST_EVENT 'fbrest_reload'`, `SIGUSR1` or `POST /reload`
 - Works with Firebird **3, 4 and 5** (the integration suite runs against all three), and is tested

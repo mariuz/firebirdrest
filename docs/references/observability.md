@@ -112,6 +112,9 @@ Only with a rate or concurrency limit set ([limits](security.md#rate-and-concurr
 | Metric | Type | |
 |---|---|---|
 | `firebirdrest_audit_write_errors_total` | counter | records that could not be written to `audit-log` ([audit log](security.md#audit-log)) |
+| `firebirdrest_database_up` | gauge | with [several databases](databases.md): `1` when the database `db` is connected |
+
+With [several databases](databases.md), every sample of a database has a `db` label.
 
 ### Process
 

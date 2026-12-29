@@ -8,7 +8,8 @@ firebirdrest /etc/firebirdrest.conf
 FBREST_DB_POOL=20 firebirdrest /etc/firebirdrest.conf
 ```
 
-The file holds `key = value` lines; values may be quoted, and `#` starts a comment. Unknown keys
+The file holds `key = value` lines; values may be quoted, and `#` starts a comment. `[name]`
+sections serve [several databases](databases.md). Unknown keys
 are an error, so typos don't go unnoticed. A complete example is in
 [`examples/firebirdrest.conf`](https://github.com/mariuz/firebirdrest/blob/main/examples/firebirdrest.conf).
 
@@ -172,7 +173,8 @@ below.
 ## Reloading settings
 
 `SIGHUP` (`systemctl reload firebirdrest`; not on Windows) reads the config file again and
-applies these settings without a restart, for the requests that start afterwards:
+applies these settings without a restart, for the requests that start afterwards (with
+[several databases](databases.md#operations), to each of them):
 
 - authentication: `jwt-secret` (an `@file` secret is read again), `jwt-secret-is-base64`,
   `jwt-jwks-url`, `jwt-jwks-refresh`, `jwt-aud`, `jwt-iss`, `jwt-leeway`, `jwt-role-claim-key`,

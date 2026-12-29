@@ -125,6 +125,13 @@ type Config struct {
 	AuditLog       string
 	AuditLogReads  bool
 	AuditLogClaims []string
+	// Databases are the [name] sections of the file: each database served
+	// under /<name>/, with its own settings. Empty for a single database.
+	Databases []*Config
+	// Name and BasePath are a database's section name and "/<name>" ("" for
+	// a single database).
+	Name     string
+	BasePath string
 	// Warnings are deprecation notices and advice found while loading; the
 	// server logs them at startup and -check prints them.
 	Warnings []string
@@ -227,50 +234,107 @@ var secretKeys = map[string]bool{"jwt-secret": true, "admin-server-token": true}
 
 // Load reads the optional config file, then lets environment variables override it.
 func Load(path string) (*Config, error) {
-	vals := map[string]string{}
-	var warnings []string
-	if path != "" {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		sc := bufio.NewScanner(f)
-		line := 0
-		for sc.Scan() {
-			line++
-			t := strings.TrimSpace(sc.Text())
-			if t == "" || strings.HasPrefix(t, "#") {
-				continue
-			}
-			k, v, ok := strings.Cut(t, "=")
-			if !ok {
-				return nil, fmt.Errorf("%s:%d: expected key = value", path, line)
-			}
-			k = strings.TrimSpace(k)
-			if repl, old := deprecated[k]; old {
-				warnings = append(warnings, fmt.Sprintf("%s:%d: %s is deprecated, use %s", path, line, k, repl))
-				k = repl
-			}
-			env, known := keys[k]
-			if !known {
-				return nil, fmt.Errorf("%s:%d: unknown setting %q", path, line, k)
-			}
-			v = strings.TrimSpace(v)
-			if uq, err := strconv.Unquote(v); err == nil {
-				v = uq
-			} else if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
-				v = v[1 : len(v)-1]
-			}
-			vals[env] = v
-		}
-		if err := sc.Err(); err != nil {
-			return nil, err
+	vals, sections, order, warnings, err := readFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var fromEnv []string // databases named only by FBREST_<NAME>__* variables
+	for name := range envDatabases() {
+		if _, ok := sections[name]; !ok {
+			sections[name] = map[string]string{}
+			fromEnv = append(fromEnv, name)
 		}
 	}
+	sort.Strings(fromEnv)
+	order = append(order, fromEnv...)
+	if len(order) == 0 {
+		return build(vals, nil, "", warnings)
+	}
+	return buildMulti(vals, sections, order, warnings)
+}
+
+// readFile reads a config file: the settings before the first [name] line,
+// and those of each section, keyed by environment variable name.
+func readFile(path string) (vals map[string]string, sections map[string]map[string]string, order, warnings []string, err error) {
+	vals, sections = map[string]string{}, map[string]map[string]string{}
+	if path == "" {
+		return vals, sections, nil, nil, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	line := 0
+	cur, section := vals, ""
+	for sc.Scan() {
+		line++
+		t := strings.TrimSpace(sc.Text())
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			section = strings.TrimSpace(t[1 : len(t)-1])
+			if !validDBName(section) {
+				return nil, nil, nil, nil, fmt.Errorf("%s:%d: database name %q: use lower-case letters, digits and single underscores, starting with a letter", path, line, section)
+			}
+			if _, dup := sections[section]; dup {
+				return nil, nil, nil, nil, fmt.Errorf("%s:%d: [%s] appears twice", path, line, section)
+			}
+			cur = map[string]string{}
+			sections[section] = cur
+			order = append(order, section)
+			continue
+		}
+		k, v, ok := strings.Cut(t, "=")
+		if !ok {
+			return nil, nil, nil, nil, fmt.Errorf("%s:%d: expected key = value", path, line)
+		}
+		k = strings.TrimSpace(k)
+		if repl, old := deprecated[k]; old {
+			warnings = append(warnings, fmt.Sprintf("%s:%d: %s is deprecated, use %s", path, line, k, repl))
+			k = repl
+		}
+		env, known := keys[k]
+		if !known {
+			return nil, nil, nil, nil, fmt.Errorf("%s:%d: unknown setting %q", path, line, k)
+		}
+		if section != "" && processKeys[k] {
+			return nil, nil, nil, nil, fmt.Errorf("%s:%d: %s applies to the whole server: set it before the first [database] section", path, line, k)
+		}
+		v = strings.TrimSpace(v)
+		if uq, err := strconv.Unquote(v); err == nil {
+			v = uq
+		} else if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
+			v = v[1 : len(v)-1]
+		}
+		cur[env] = v
+	}
+	if err := sc.Err(); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return vals, sections, order, warnings, nil
+}
+
+// build turns settings into a Config. vals are the shared settings; section,
+// for a database of several, its own. A database's settings come first
+// (FBREST_<NAME>__DB_URI, then its section), then FBREST_DB_URI, then the
+// shared part of the file.
+func build(vals, section map[string]string, name string, warnings []string) (*Config, error) {
 	effective := map[string]string{}
 	get := func(env, def string) string {
-		v, ok := os.LookupEnv(env)
+		// a database's own: FBREST_<NAME>__X, then its section; then shared
+		var v string
+		ok := false
+		if name != "" && name != multiTop {
+			if v, ok = os.LookupEnv(dbEnv(name, env)); !ok {
+				v, ok = section[env]
+			}
+		}
+		if !ok {
+			v, ok = os.LookupEnv(env)
+		}
 		if !ok {
 			if v, ok = vals[env]; !ok {
 				v = def
@@ -572,7 +636,10 @@ func Load(path string) (*Config, error) {
 	if c.UnixSocket != "" && c.TLSCert != "" {
 		c.Warnings = append(c.Warnings, "server-unix-socket is set with TLS: clients must speak HTTPS over the socket")
 	}
-	if c.DBURI == "" {
+	if c.DBURI == "" && name != multiTop {
+		if name != "" {
+			return nil, fmt.Errorf("db-uri (FBREST_%s__DB_URI) is required in [%s]", strings.ToUpper(name), name)
+		}
 		return nil, fmt.Errorf("db-uri (FBREST_DB_URI) is required, e.g. user:password@localhost:3050/var/lib/firebird/data/app.fdb")
 	}
 	c.DBURIRead = strings.TrimSpace(get("FBREST_DB_URI_READ", ""))
@@ -629,22 +696,11 @@ func Load(path string) (*Config, error) {
 // Dump returns the settings in use as a config file, sorted by key, with
 // secrets and the database password hidden: what -dump-config prints.
 func (c *Config) Dump() string {
-	names := make([]string, 0, len(c.effective))
-	for k := range c.effective {
-		names = append(names, k)
+	if len(c.Databases) > 0 {
+		return c.dumpMulti()
 	}
-	sort.Strings(names)
 	var sb strings.Builder
-	for _, k := range names {
-		v := c.effective[k]
-		switch {
-		case k == "db-uri" || k == "db-uri-read":
-			v = RedactURI(v)
-		case secretKeys[k] && v != "" && !strings.HasPrefix(v, "@"):
-			v = "***"
-		}
-		fmt.Fprintf(&sb, "%s = %s\n", k, strconv.Quote(v))
-	}
+	writeKeys(&sb, c.effective, func(string) bool { return true })
 	return sb.String()
 }
 

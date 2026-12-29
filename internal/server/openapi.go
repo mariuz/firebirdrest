@@ -268,6 +268,10 @@ func (s *Server) openAPI(w http.ResponseWriter, r *http.Request, sc *schema.Sche
 		}
 		server = scheme + "://" + r.Host
 	}
+	// with several databases, this one's paths are under /<name>
+	if bp := s.conf().BasePath; bp != "" {
+		server = strings.TrimSuffix(server, "/") + bp
+	}
 	schemas := m{}
 	paths := m{}
 	jsonBody := func(name string) m {

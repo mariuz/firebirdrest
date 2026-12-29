@@ -81,7 +81,8 @@ func (a *auditLog) close() {
 // auditRecord is one line of the audit log.
 type auditRecord struct {
 	Time     string         `json:"time"`
-	Event    string         `json:"event"` // write, read or denied
+	Event    string         `json:"event"`        // write, read or denied
+	DB       string         `json:"db,omitempty"` // the database, when several are served
 	Method   string         `json:"method"`
 	Path     string         `json:"path"`
 	Query    string         `json:"query,omitempty"`
@@ -144,6 +145,7 @@ func (s *Server) audit(r *http.Request, slot *auditSlot, status int, errCode str
 	rec := &auditRecord{
 		Time:     start.UTC().Format(time.RFC3339Nano),
 		Event:    ev,
+		DB:       cfg.Name,
 		Method:   r.Method,
 		Path:     r.URL.Path,
 		Query:    r.URL.RawQuery,

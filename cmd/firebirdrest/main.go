@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -58,7 +59,7 @@ func main() {
 		return
 	}
 	if *dumpSchema {
-		out, err := server.DumpSchema(context.Background(), cfg)
+		out, err := dumpSchemas(context.Background(), cfg)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(1)
@@ -77,8 +78,18 @@ func main() {
 				fmt.Printf("TLS certificate %q expires %s\n", c.Leaf.Subject.CommonName, c.Leaf.NotAfter.UTC().Format(time.RFC3339))
 			}
 		}
+		for _, k := range config.UnusedDBEnv() {
+			cfg.Warnings = append(cfg.Warnings, k+" sets nothing: no such setting for a database, or one of the whole server")
+		}
 		for _, w := range cfg.Warnings {
 			fmt.Fprintln(os.Stderr, "warning:", w)
+		}
+		if len(cfg.Databases) > 0 {
+			for _, d := range cfg.Databases {
+				fmt.Printf("database %s: /%s/, db-uri %s\n", d.Name, d.Name, config.RedactURI(d.DBURI))
+			}
+			fmt.Printf("configuration ok: firebirdrest %s, %d databases, %d warning(s)\n", server.Version, len(cfg.Databases), len(cfg.Warnings))
+			return
 		}
 		fmt.Printf("configuration ok: firebirdrest %s, db-uri %s, %d warning(s)\n", server.Version, config.RedactURI(cfg.DBURI), len(cfg.Warnings))
 		return
@@ -95,18 +106,26 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var srv *server.Server
-	for attempt := 1; ; attempt++ {
-		srv, err = server.New(ctx, cfg, log)
-		if err == nil {
-			break
-		}
-		wait := time.Duration(min(attempt, 10)) * time.Second
-		log.Error("database not ready, retrying", "err", err, "in", wait)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+	var srv apiServer
+	if len(cfg.Databases) > 0 {
+		// each database connects on its own; the others are served meanwhile
+		multi := server.NewMulti(ctx, cfg, log)
+		log.Info("serving databases", "databases", strings.Join(multi.Names(), ","))
+		srv = multi
+	} else {
+		for attempt := 1; ; attempt++ {
+			s, err := server.New(ctx, cfg, log)
+			if err == nil {
+				srv = s
+				break
+			}
+			wait := time.Duration(min(attempt, 10)) * time.Second
+			log.Error("database not ready, retrying", "err", err, "in", wait)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
 		}
 	}
 	defer srv.Close()
@@ -152,8 +171,15 @@ func main() {
 	})
 
 	// POST_EVENT '<db-reload-event>' from the database also reloads it.
-	if cfg.DBReloadEvent != "" {
-		go listenReload(ctx, cfg, srv, log)
+	if multi, ok := srv.(*server.Multi); ok {
+		for _, d := range cfg.Databases {
+			if d.DBReloadEvent != "" {
+				name := d.Name
+				go listenReload(ctx, d, func(ctx context.Context) error { return multi.ReloadDB(ctx, name) }, log.With("db", name))
+			}
+		}
+	} else if cfg.DBReloadEvent != "" {
+		go listenReload(ctx, cfg, srv.Reload, log)
 	}
 
 	if cfg.AdminPort > 0 || cfg.AdminUnixSocket != "" {
@@ -237,13 +263,38 @@ func main() {
 	<-stopped
 }
 
-func listenReload(ctx context.Context, cfg *config.Config, srv *server.Server, log *slog.Logger) {
+// apiServer is a Server, or a Multi serving several databases.
+type apiServer interface {
+	http.Handler
+	adminServer
+	Apply(*config.Config) (changed, restart []string, err error)
+	Close()
+}
+
+// dumpSchemas is -dump-schema: the schema cache as JSON, or with several
+// databases an object of them by name.
+func dumpSchemas(ctx context.Context, cfg *config.Config) ([]byte, error) {
+	if len(cfg.Databases) == 0 {
+		return server.DumpSchema(ctx, cfg)
+	}
+	out := map[string]json.RawMessage{}
+	for _, d := range cfg.Databases {
+		b, err := server.DumpSchema(ctx, d)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", d.Name, err)
+		}
+		out[d.Name] = b
+	}
+	return json.MarshalIndent(out, "", "  ")
+}
+
+func listenReload(ctx context.Context, cfg *config.Config, reload func(context.Context) error, log *slog.Logger) {
 	for ctx.Err() == nil {
 		ev, err := firebirdsql.NewFBEvent(cfg.DBURI)
 		if err == nil {
 			_, err = ev.Subscribe([]string{cfg.DBReloadEvent}, func(e firebirdsql.Event) {
 				log.Info("reload event received", "event", e.Name)
-				if err := srv.Reload(context.Background()); err != nil {
+				if err := reload(context.Background()); err != nil {
 					log.Error("schema reload failed", "err", err)
 				}
 			})

@@ -496,6 +496,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (err error) {
 	}
 
 	if sp := spanFrom(r.Context()); sp != nil {
+		if name := s.conf().Name; name != "" {
+			sp.set("firebirdrest.database", name)
+		}
 		route := "/" + parts[0]
 		switch {
 		case path == "":

@@ -53,6 +53,7 @@ nav:
   - Reference:
       - Security and roles: references/security.md
       - Configuration: references/configuration.md
+      - Multiple databases: references/databases.md
       - Schema cache: references/schema-cache.md
       - Schemas (Firebird 6, experimental): references/schemas.md
       - Deployment: references/deployment.md
